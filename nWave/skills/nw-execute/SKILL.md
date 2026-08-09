@@ -66,7 +66,7 @@ Always load before RED: tdd-methodology.md, quality-framework.md (3-phase canon,
 Load on-demand per phase as specified in your Skill Loading Strategy table.
 
 # TASK_CONTEXT
-{step context from roadmap - name|criteria|test_file|scenario_name|implementation_notes|deps|files_to_modify (per nWave/templates/roadmap-schema.json)}
+{step context from roadmap - name|criteria|test_file|scenario_name|implementation_notes|deps|files_to_modify|slice_id|surface_classification|charter_path|u8_observation|ui_checks|non_visual_rationale (per nWave/templates/roadmap-schema.json)}
 
 # DESIGN_CONTEXT
 {Summary of architectural decisions relevant to this step, extracted by the orchestrator from docs/product/architecture/brief.md and wave-decisions.md. Include: component structure, dependency boundaries, technology choices, and any design constraints that affect implementation. If no design artifacts exist, write "No design artifacts available — use project conventions."}
@@ -86,12 +86,15 @@ Load on-demand per phase as specified in your Skill Loading Strategy table.
    Conditional unit-test authoring: write PBT unit tests (or integration tests for adapter/infrastructure code — adapters use real infrastructure, never mocked unit tests) ONLY when the AT requires them to reach GREEN. If the AT can pass via direct minimal implementation, skip unit-test authoring inside RED.
 
 2. GREEN - Minimal code to pass AT + any unit tests authored in RED.
-   After GREEN: run FULL test suite. If all pass, proceed to COMMIT immediately.
+   After GREEN: run FULL test suite. Do not edit acceptance tests during GREEN.
    Smell test: if any new function is only called from test code, your acceptance
    test is at the wrong abstraction level — stop and flag.
-   Never move to new task or stop without committing green code.
+   For a user-visible step, STOP after reporting GREEN. The orchestrator now runs
+   the declared U1-U7 checks and dispatches Vera with the charter. Do not commit
+   before those checks and the source-blind PASS are recorded. For non-visual
+   work, report the UI N/A rationale and continue to COMMIT.
 
-3. COMMIT - Stage and commit with conventional message.
+3. COMMIT - Only after the quality gate clears, stage and commit with conventional message.
    Include git trailer: `Step-ID: {step-id}` (required for DES verification)
    Example:
    ```
@@ -104,6 +107,9 @@ LEGACY 5-PHASE CONTRACT (ADR-024 era, pre-2026-05-07): PREPARE → RED_ACCEPTANC
 
 # QUALITY_GATES
 - All tests pass before COMMIT
+- User-visible work: `des-verify-ui` passes U1-U7 and `des-record-examine`
+  has a current PASS sealed to the charter before COMMIT.
+- Non-visual work: roadmap carries a concrete UI N/A rationale.
 - No skipped phases without blocked_by reason
 - Coverage maintained or improved
 

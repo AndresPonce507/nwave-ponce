@@ -16,6 +16,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -28,6 +29,8 @@ from des.domain._roadmap_helpers import (
 from des.domain.deliver_integrity_verifier import DeliverIntegrityVerifier
 from des.domain.roadmap_schema import get_roadmap_schema
 from des.domain.roadmap_validator import RoadmapValidator
+from des.domain.quality_contract import iter_steps, step_contract
+from des.domain.quality_evidence import visible_evidence_errors
 from des.domain.tdd_schema import TDDSchemaLoader
 
 
@@ -88,6 +91,35 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     return parser
+
+
+def _quality_evidence_errors(
+    roadmap: dict, project_dir: Path, events: list[dict[str, object]]
+) -> list[str]:
+    """Return all source-blind and UI proof gaps for upgraded visible steps."""
+    errors: list[str] = []
+    for step in iter_steps(roadmap):
+        step_id = str(step.get("id", ""))
+        try:
+            contract = step_contract(roadmap, step_id)
+        except ValueError as exc:
+            errors.append(str(exc))
+            continue
+        if contract is None or not contract.is_visible:
+            continue
+        if not contract.charter_path:
+            errors.append(f"{step_id}: no charter path")
+            continue
+        charter_path = project_dir / contract.charter_path
+        if not charter_path.is_file():
+            errors.append(f"{step_id}: charter missing at {charter_path}")
+            continue
+        seal = hashlib.sha256(charter_path.read_bytes()).hexdigest()
+        errors.extend(
+            f"{step_id}: {error}"
+            for error in visible_evidence_errors(contract, events, seal)
+        )
+    return errors
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -151,6 +183,10 @@ def main(argv: list[str] | None = None) -> int:
         exec_log = dict(exec_log)
         exec_log["events"] = [*exec_log.get("events", []), *isolated_events]
 
+    structured_events = [
+        event for event in exec_log.get("events", []) if isinstance(event, dict)
+    ]
+
     step_ids = _extract_step_ids(roadmap)
     entries = _parse_execution_log(exec_log)
 
@@ -177,17 +213,22 @@ def main(argv: list[str] | None = None) -> int:
     verifier = DeliverIntegrityVerifier(required_phases=required_phases)
     result = verifier.verify(step_ids, entries)
 
-    if result.is_valid:
+    quality_errors = _quality_evidence_errors(roadmap, project_dir, structured_events)
+    if result.is_valid and not quality_errors:
         print(f"All {result.steps_verified} steps have complete DES traces")
         return 0
-    else:
+    if quality_errors:
+        print("QUALITY EVIDENCE VIOLATIONS:")
+        for error in quality_errors:
+            print(f"  - {error}")
+    if not result.is_valid:
         print(f"INTEGRITY VIOLATIONS: {result.reason}")
         for v in result.violations:
             print(
                 f"  - {v.step_id}: {v.phase_count}/{len(required_phases)} phases, "
                 f"missing: {v.missing_phases}"
             )
-        return 1
+    return 1
 
 
 if __name__ == "__main__":

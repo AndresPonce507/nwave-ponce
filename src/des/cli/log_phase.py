@@ -29,6 +29,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from des.application.execution_event_store import append_isolated_event
+from des.application.execution_event_store import read_isolated_events
+from des.domain.quality_contract import step_contract
+from des.domain.quality_evidence import visible_evidence_errors
 from des.domain.tdd_schema import TDDSchemaLoader
 
 
@@ -87,6 +90,45 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _commit_quality_error(project_dir: Path, step_id: str) -> str | None:
+    """Return a hard COMMIT gate error for an upgraded visible step.
+
+    Historical roadmaps retain their old behavior. New roadmaps cannot write a
+    COMMIT phase until executable U1-U7 checks and a current, source-blind
+    Vera verdict exist for the charter declared by that step.
+    """
+    roadmap_path = project_dir / "roadmap.json"
+    if not roadmap_path.exists():
+        return None
+    try:
+        roadmap = json.loads(roadmap_path.read_text(encoding="utf-8"))
+        contract = step_contract(roadmap, step_id)
+    except (json.JSONDecodeError, OSError, ValueError) as exc:
+        return f"cannot read upgraded quality contract: {exc}"
+    if contract is None or not contract.is_visible:
+        return None
+    if not contract.charter_path:
+        return "visible step has no charter path in its quality contract"
+    charter_path = project_dir / contract.charter_path
+    if not charter_path.is_file():
+        return f"charter is missing at {charter_path}"
+    try:
+        root_events = json.loads((project_dir / "execution-log.json").read_text()).get(
+            "events", []
+        )
+        events = [
+            *[event for event in root_events if isinstance(event, dict)],
+            *read_isolated_events(project_dir),
+        ]
+    except (json.JSONDecodeError, OSError, ValueError) as exc:
+        return f"cannot read UI and examination evidence: {exc}"
+    import hashlib
+
+    seal = hashlib.sha256(charter_path.read_bytes()).hexdigest()
+    errors = visible_evidence_errors(contract, events, seal)
+    return "; ".join(errors) if errors else None
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entry point for the log_phase CLI tool.
 
@@ -128,6 +170,16 @@ def main(argv: list[str] | None = None) -> int:
     if not log_path.exists():
         print(f"Error: execution-log.json not found at {log_path}")
         return 1
+
+    if args.phase == "COMMIT" and args.status == "EXECUTED" and args.data == "PASS":
+        quality_error = _commit_quality_error(project_dir, args.step_id)
+        if quality_error:
+            print(
+                f"Error: COMMIT refused for visible step {args.step_id}: {quality_error}. "
+                "Run des-verify-ui after GREEN, then have Vera record PASS with "
+                "des-record-examine."
+            )
+            return 1
 
     # Generate real UTC timestamp
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

@@ -8,6 +8,7 @@ and mock get_tdd_schema.
 from __future__ import annotations
 
 import json
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from unittest.mock import patch
@@ -50,6 +51,39 @@ def _create_execution_log(
     log_path = tmp_path / "execution-log.json"
     log_path.write_text(json.dumps(data, indent=2))
     return log_path
+
+
+def _create_visible_quality_roadmap(tmp_path):
+    """Create one visible v1 step with a local source-blind charter."""
+    charter = tmp_path / "charter.md"
+    charter.write_text(
+        "# What\nA real user sees the new call.\n\n"
+        "## Expected observations\n"
+        "- The screen looks finished, without decorative clutter or placeholder artifacts.\n",
+        encoding="utf-8",
+    )
+    roadmap = {
+        "roadmap": {"quality_contract_version": 1},
+        "phases": [
+            {
+                "steps": [
+                    {
+                        "id": "01-01",
+                        "slice_id": "slice-01",
+                        "surface_classification": "user-visible",
+                        "charter_path": "charter.md",
+                        "u8_observation": "The screen looks finished, without decorative clutter or placeholder artifacts.",
+                        "ui_checks": {
+                            f"U{number}": ["echo", f"U{number}"]
+                            for number in range(1, 8)
+                        },
+                    }
+                ]
+            }
+        ],
+    }
+    (tmp_path / "roadmap.json").write_text(json.dumps(roadmap), encoding="utf-8")
+    return charter
 
 
 class TestLogPhaseValidExecutedEntry:
@@ -349,6 +383,67 @@ class TestLogPhaseIsolatedLane:
             "01-01",
             "01-02",
         }
+
+
+class TestLogPhaseVisibleCommitGate:
+    """Visible upgraded work must pass UI and source-blind checks before COMMIT."""
+
+    def test_commit_refused_until_ui_and_examination_evidence_exist(
+        self, tmp_path, mock_schema, capsys
+    ):
+        from des.application.execution_event_store import append_isolated_event
+        from des.cli.log_phase import main
+
+        charter = _create_visible_quality_roadmap(tmp_path)
+        _create_execution_log(
+            tmp_path,
+            events=[
+                {
+                    "sid": "01-01",
+                    "p": "GREEN",
+                    "s": "EXECUTED",
+                    "d": "PASS",
+                    "t": "2026-08-09T00:00:00Z",
+                }
+            ],
+        )
+        commit_args = [
+            "--project-dir",
+            str(tmp_path),
+            "--step-id",
+            "01-01",
+            "--phase",
+            "COMMIT",
+            "--status",
+            "EXECUTED",
+            "--data",
+            "PASS",
+        ]
+        assert main(commit_args) == 1
+        assert "COMMIT refused" in capsys.readouterr().out
+
+        append_isolated_event(
+            tmp_path,
+            {
+                "sid": "01-01",
+                "p": "UI_CHECKS",
+                "s": "EXECUTED",
+                "d": "PASS",
+                "mandates": [f"U{number}" for number in range(1, 8)],
+            },
+        )
+        append_isolated_event(
+            tmp_path,
+            {
+                "sid": "01-01",
+                "p": "EXAMINE",
+                "s": "EXECUTED",
+                "d": "PASS",
+                "charter_seal": hashlib.sha256(charter.read_bytes()).hexdigest(),
+                "u8_observation": "The screen looks finished, without decorative clutter or placeholder artifacts.",
+            },
+        )
+        assert main(commit_args) == 0
 
 
 class TestLogPhaseExecStats:

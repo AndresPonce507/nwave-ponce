@@ -9,6 +9,8 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from des.domain.quality_contract import validate_quality_contract
+
 
 if TYPE_CHECKING:
     from des.domain.roadmap_schema import RoadmapSchema
@@ -84,6 +86,15 @@ class RoadmapValidator:
             self._validate_count_metadata(roadmap_meta, phases_found, steps_found)
         )
         violations.extend(self._validate_implementation_scope(roadmap_data))
+        for path, message in validate_quality_contract(roadmap_data):
+            violations.append(
+                ValidationViolation(
+                    path=path,
+                    rule="INVALID_QUALITY_CONTRACT",
+                    message=message,
+                    severity="error",
+                )
+            )
 
         has_errors = any(v.severity == "error" for v in violations)
         return ValidationResult(

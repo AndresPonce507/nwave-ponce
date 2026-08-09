@@ -150,18 +150,24 @@ INPUT: "{feature-description}"
               If a test unrelated to this step fails, it means this step introduced a regression — fix before proceeding.
             Do NOT skip or defer failing tests at either level.
         c8. On failure → STOP. Do not proceed to next step.
-     d. **Parallel dispatch** — BLOCKED until DES CLI implements file locking.
-        The DES CLI (log_phase) uses read/modify/write on execution-log.json without serialization.
-        Concurrent agents cause last-write-wins data loss. Sequential dispatch (c1-c8) is
-        the ONLY safe mode. When file locking is implemented, parallel rules will be:
-        d1. Steps with disjoint `depends_on` chains AND disjoint `files_to_modify` may run concurrently
-        d2. Launch one Agent per step (never batch) using run_in_background=true
-        d3. Wait for ALL agents in the group to complete
-        d4. Run verification (c4-c7) for each step in the group
-        d5. On ANY failure in the group → STOP. Do not proceed to next group.
-        d6. Parallel group timeout: if ANY agent times out → wait for remaining agents to
-            finish or timeout → check execution-log.json for partial progress → re-dispatch
-            only timed-out steps individually. Do NOT re-run completed steps in the group.
+     d. **Parallel dispatch** — ENABLED only for a proven-safe batch. The DES
+        CLI now supports `--isolated-lane`, writing immutable phase-event shards
+        instead of concurrent read/modify/write on execution-log.json.
+        d1. Eligible steps have completed dependencies and disjoint `files_to_modify`,
+            user flows, generated artifacts, and migrations.
+        d2. Create one git worktree and branch per eligible step. Every crafter gets
+            exactly one step and records every phase with `--isolated-lane`.
+        d3. Never run concurrent crafters in the root worktree. A shared-file overlap,
+            migration, common generated artifact, or ambiguous ownership makes the batch serial.
+        d4. Wait for ALL agents in the batch. Verify each shard with
+            `des-verify-integrity` before integrating branches one at a time.
+        d5. After each merge run the step AT. After the batch run the shared feature
+            acceptance suite and the full regression suite.
+        d6. User-visible steps run `des-verify-ui` after GREEN, then Vera records
+            `des-record-examine` before their COMMIT. Non-visual steps require their
+            explicit N/A rationale.
+        d7. On ANY lane failure, conflict, or quality-gate refusal, stop that lane,
+            keep independent green lanes, and re-dispatch only the failed step.
      e. Timeout recovery: GREEN completed → resume (~5 turns)|GREEN partial → resume|Otherwise → restart higher max_turns
   |
   4. Phase 3 — Complete Refactoring (L1-L4) [SKIP if rigor.refactor_pass = false]

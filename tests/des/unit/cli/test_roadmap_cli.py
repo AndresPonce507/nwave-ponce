@@ -31,6 +31,18 @@ class TestRoadmapSchema:
         optional_step_fields = schema["optional_fields"]["step"]
         assert "scenario_name" in optional_step_fields
 
+    def test_schema_optional_step_fields_include_quality_contract_fields(self):
+        """Upgraded roadmaps declare the UI and Vera contract per step."""
+        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        optional_step_fields = schema["optional_fields"]["step"]
+        assert {
+            "slice_id",
+            "surface_classification",
+            "charter_path",
+            "non_visual_rationale",
+            "ui_checks",
+        }.issubset(optional_step_fields)
+
 
 class TestInit:
     """Tests for the 'init' subcommand."""
@@ -44,6 +56,7 @@ class TestInit:
         assert data["roadmap"]["project_id"] == "test-feature"
         assert data["phases"]
         assert data["roadmap"]["total_steps"] >= 1
+        assert data["roadmap"]["quality_contract_version"] == 1
 
     def test_init_with_output_file(self, capsys, tmp_path):
         """init with --output writes file."""
@@ -96,8 +109,8 @@ class TestInit:
         # F-1: step.criteria is a JSON list (empty placeholder), not a TODO string.
         assert data["phases"][0]["steps"][0]["criteria"] == []
 
-    def test_init_output_passes_validate(self, tmp_path):
-        """Round-trip: init output passes validate."""
+    def test_init_output_requires_quality_classification_before_validate(self, tmp_path, capsys):
+        """A new skeleton cannot bypass visual classification and Vera planning."""
         out_file = tmp_path / "roadmap.json"
         rc_init = main(
             [
@@ -116,7 +129,8 @@ class TestInit:
         )
         assert rc_init == 0
         rc_validate = main(["validate", str(out_file)])
-        assert rc_validate == 0
+        assert rc_validate == 1
+        assert "INVALID_QUALITY_CONTRACT" in capsys.readouterr().out
 
     def test_init_without_project_id_fails(self, capsys):
         """init without --project-id returns exit 2."""
@@ -177,6 +191,14 @@ class TestInit:
                 assert step["scenario_name"] == "", (
                     f"Step {step['id']} missing scenario_name"
                 )
+
+    def test_init_scaffold_requires_explicit_quality_classification(self, capsys):
+        """No new step defaults to a non-visual exemption."""
+        rc = main(["init", "--project-id", "quality", "--goal", "Quality gate"])
+        assert rc == 0
+        step = json.loads(capsys.readouterr().out)["phases"][0]["steps"][0]
+        assert step["surface_classification"].startswith("TODO")
+        assert step["slice_id"].startswith("TODO")
 
 
 class TestValidate:
@@ -355,5 +377,51 @@ class TestValidate:
         data = self._valid_roadmap()
         data["phases"][0]["steps"][0]["test_file"] = "tests/acceptance/test_feature.py"
         data["phases"][0]["steps"][0]["scenario_name"] = "test_order_placed"
+        path = self._write_roadmap(tmp_path, data)
+        assert main(["validate", str(path)]) == 0
+
+    def test_visible_quality_contract_requires_all_ui_checks_charter_and_u8(self, tmp_path, capsys):
+        """Visible work refuses a silent UI, restraint, or examine bypass."""
+        data = self._valid_roadmap()
+        data["roadmap"]["quality_contract_version"] = 1
+        step = data["phases"][0]["steps"][0]
+        step.update({"slice_id": "slice-01", "surface_classification": "user-visible"})
+        second = data["phases"][0]["steps"][1]
+        second.update(
+            {
+                "slice_id": "slice-01",
+                "surface_classification": "non-visual",
+                "non_visual_rationale": "Shared parsing only has no direct user surface.",
+            }
+        )
+        path = self._write_roadmap(tmp_path, data)
+        assert main(["validate", str(path)]) == 1
+        output = capsys.readouterr().out
+        assert "charter" in output
+        assert "U1" in output
+
+    def test_complete_visible_quality_contract_passes(self, tmp_path):
+        """A visible step passes only with executable U1-U7 checks and a charter."""
+        data = self._valid_roadmap()
+        data["roadmap"]["quality_contract_version"] = 1
+        checks = {f"U{number}": ["echo", f"U{number}"] for number in range(1, 8)}
+        first = data["phases"][0]["steps"][0]
+        first.update(
+            {
+                "slice_id": "slice-01",
+                "surface_classification": "user-visible",
+                "charter_path": "../distill/charters/01-01.md",
+                "u8_observation": "The page looks finished without decorative clutter.",
+                "ui_checks": checks,
+            }
+        )
+        second = data["phases"][0]["steps"][1]
+        second.update(
+            {
+                "slice_id": "slice-01",
+                "surface_classification": "non-visual",
+                "non_visual_rationale": "Shared parsing only has no direct user surface.",
+            }
+        )
         path = self._write_roadmap(tmp_path, data)
         assert main(["validate", str(path)]) == 0

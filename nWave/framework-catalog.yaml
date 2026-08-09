@@ -79,6 +79,13 @@ agents:
     public: true
     description: Outside-In TDD with functional paradigm. Pure functions, pipeline
       composition, types as documentation, property-based testing.
+  user-examiner:
+    wave: DELIVER
+    priority: 2
+    role: user_examination
+    public: true
+    description: Non-technical beta examiner who walks an expectation charter through
+      the real user surface and records a source-blind verdict (Vera)
   platform-architect:
     wave: DEVOPS
     priority: 1

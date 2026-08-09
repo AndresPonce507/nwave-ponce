@@ -10,6 +10,7 @@ skills:
   - nw-ad-critique-dimensions
   - nw-tdd-methodology
   - nw-distill
+  - nw-ui-quality-mandates
 ---
 
 # nw-acceptance-designer
@@ -50,6 +51,7 @@ If a file is not found, output: `[SKILL MISSING] {skill-name}` and continue.
 Read these files NOW:
 - `~/.claude/skills/nw-distill/SKILL.md` (source for Architecture of Reference + Project Infrastructure Policy + Reconciliation HARD GATE)
 - `~/.claude/skills/nw-test-design-mandates/SKILL.md` (source for Mandates 1-11 + 3 Pillars + Layered Test Discipline table)
+- `~/.claude/skills/nw-ui-quality-mandates/SKILL.md` whenever the dispatched slice is user-visible. It induces executable U1-U7 checks and one U8 charter observation; never defer visual quality to a later polish pass.
 
 ### Phase 1: 1 Understand Context
 

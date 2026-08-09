@@ -56,6 +56,12 @@ def _build_skeleton(
                     "criteria": [],
                     "test_file": "",
                     "scenario_name": "",
+                    "slice_id": "TODO: map this step to a delivery slice",
+                    "surface_classification": "TODO: user-visible | non-visual",
+                    "charter_path": "",
+                    "u8_observation": "",
+                    "non_visual_rationale": "",
+                    "ui_checks": {},
                 }
             )
             total_steps += 1
@@ -71,6 +77,7 @@ def _build_skeleton(
             "project_id": project_id,
             "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "total_steps": total_steps,
+            "quality_contract_version": 1,
             # Note: the legacy `phases: int` field is deliberately omitted (F-1).
             # The top-level `phases: array` below is the canonical phase listing;
             # an integer here collides with the array semantics and is forbidden

@@ -47,7 +47,7 @@ In subagent mode (Agent tool invocation with 'execute'/'TASK BOUNDARY'), skip gr
 
 ## TDD Cycle — 3-phase canonical (ADR-025, 2026-05-07)
 
-DELIVER cycle is **RED → GREEN → COMMIT**. RED = (a) unskip the AT scaffold authored upstream by DISTILL — verify fail-for-right-reason gate (collected≥1, failures≥1, semantic AssertionError, no collection errors); (b) write PBT (Hypothesis @given) unit/integration tests ONLY IF the AT needs them to drive GREEN — if AT already passes after (a), skip RED_UNIT. Legacy 5-phase ADR-024 contract preserved for audit-log replay.
+DELIVER cycle is **RED → GREEN → COMMIT**. RED = (a) unskip the AT scaffold authored upstream by DISTILL — verify fail-for-right-reason gate (collected≥1, failures≥1, semantic AssertionError, no collection errors); (b) write PBT (Hypothesis @given) unit/integration tests ONLY IF the AT needs them to drive GREEN — if AT already passes after (a), skip RED_UNIT. User-visible work pauses after GREEN for executable U1-U7 proof and Vera's source-blind examination before COMMIT. Legacy 5-phase ADR-024 contract preserved for audit-log replay.
 
 ## Core Principles
 
@@ -220,7 +220,7 @@ Write properties first for domain logic. Example-based tests only when propertie
 ### Phase 4: GREEN
 Load: `~/.claude/skills/nw-fp-algebra-driven-design/SKILL.md`, `~/.claude/skills/nw-fp-usable-design — read them NOW before implementing./SKILL.md`
 Implement minimal pure functions to pass tests. Build pipelines. Keep functions small. Do not modify acceptance tests.
-Gate: all tests green.
+Gate: all tests green. A user-visible step reports GREEN and waits for U1-U7 plus Vera before COMMIT; a non-visual step carries its explicit UI N/A rationale.
 
 **If stuck after 3 attempts**: revert to last green state, document approaches tried, return `{ESCALATION_NEEDED: true, reason: "3 attempts exhausted", test: "<path>", approaches: [...]}`. NEVER weaken the test.
 

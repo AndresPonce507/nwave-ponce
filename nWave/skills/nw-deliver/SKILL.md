@@ -63,6 +63,11 @@ Wave-specific signal: a DELIVER wave recording `choice = "expand"` for `retrospe
 1. **NEVER implement steps directly.** ALL implementation MUST be delegated to the selected crafter (@nw-software-crafter or @nw-functional-software-crafter per step 1.5) via Task tool with DES markers. You are ORCHESTRATOR — coordinate, not implement.
 2. **NEVER write phase entries to execution-log.json.** Only the crafter subagent that performed TDD work may append entries.
 3. **Extract step context from roadmap.json ONLY for Task prompt.** Grep roadmap for step_id ~50 lines context, extract (name|criteria|files_to_modify) per `nWave/templates/roadmap-schema.json`, pass in DES template.
+4. **Quality contract is executable.** A user-visible roadmap step must name its
+   slice, charter, exact U8 observation, and U1-U7 argv checks. After GREEN,
+   run `des-verify-ui`, then dispatch `@nw-user-examiner` with only the charter
+   and start recipe. COMMIT evidence is refused until both records pass. A
+   non-visual step must carry its explicit UI N/A rationale.
 
 **DES monitoring is non-negotiable.** Circumventing DES — faking step IDs, omitting markers, or writing log entries manually — is a **violation that invalidates the delivery**. DES detects unmonitored steps and flags them; finalize **blocks** until every flagged step is re-executed through a properly instrumented Task. There is no workaround: unverified steps cannot pass integrity verification, and the delivery cannot be finalized. Without DES monitoring, nWave cannot **verify** TDD phase compliance. For non-deliver tasks (docs, research, one-off edits): `<!-- DES-ENFORCEMENT : exempt -->`.
 
@@ -158,12 +163,23 @@ At the start of execution, create these tasks using TaskCreate and follow them i
    - a. Extract steps from `roadmap.json` in dependency order.
    - b. Check `execution-log.json` for prior completion (resume mode).
    - c. Dispatch selected crafter (from step 1.5) with full DES Prompt Template from `execute.md` (load `~/.claude/skills/nw-execute/SKILL.md`). Include DES markers (`DES-VALIDATION`, `DES-PROJECT-ID`, `DES-STEP-ID`) + all mandatory sections. Functional crafter → PBT default; `@property` tags signal PBT.
-   - d. Verify COMMIT/PASS in `execution-log.json` per step.
-   - e. Missing phase → RE-DISPATCH agent. NEVER write entries directly.
-   - f. Stop on first failure.
-   - g. Timeout recovery: GREEN completed → resume (~5 turns); GREEN partial → resume; otherwise → restart with higher `max_turns`.
-   - h. Wiring smoke check: verify every new function defined in production files has at least one call site in production code (not just tests). Flag "function X defined but only called from tests" → re-dispatch crafter.
-   - i. Acceptance test gate: after each step's COMMIT/PASS, run `tests/acceptance/{feature-id}/`. Fix failures before proceeding to next step. No deferral.
+   - d. For user-visible work, after GREEN run `des-verify-ui --project-dir <deliver-dir> --step-id <id> --repo-root <repo>`, then dispatch `@nw-user-examiner` with the charter only. Vera appends her session row and self-records `des-record-examine`. Only then authorize the crafter's COMMIT. Non-visual work records its N/A rationale and continues.
+   - e. Verify COMMIT/PASS in the root log plus isolated lane events per step.
+   - f. Missing phase → RE-DISPATCH agent. NEVER write entries directly.
+   - g. Stop on first failure.
+   - h. Timeout recovery: GREEN completed → resume (~5 turns); GREEN partial → resume; otherwise → restart with higher `max_turns`.
+   - i. Wiring smoke check: verify every new function defined in production files has at least one call site in production code (not just tests). Flag "function X defined but only called from tests" → re-dispatch crafter.
+   - j. Acceptance test gate: after each step's COMMIT/PASS, run `tests/acceptance/{feature-id}/`. Fix failures before proceeding to next step. No deferral.
+
+3.1. **Safe parallel batches** — Eligible steps may run concurrently when all
+   `depends_on` predecessors are COMMIT/PASS and their `files_to_modify`, user
+   flows, generated artifacts, and migrations are disjoint. Give each eligible
+   step its own git worktree and `--isolated-lane`; never let concurrent agents
+   mutate the root worktree or `execution-log.json`. Wait for the complete batch,
+   verify each lane's evidence, integrate one branch at a time, and run the
+   shared acceptance and full regression suites after integration. Any conflict,
+   shared-file overlap, failed lane, or migration turns that batch serial. This
+   is real parallel delivery, not parallel prose.
 
 3.5. **Post-Merge Integration Gate (Hard Gate)** — AFTER all steps reach COMMIT/PASS, BEFORE Phase 3. Gate: full acceptance suite passes in all environments AND every story's Elevator Pitch demo command produces non-empty output.
    - a. Run `pipenv run pytest tests/acceptance/{feature-id}/ -v --tb=short`.

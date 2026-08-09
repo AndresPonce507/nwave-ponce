@@ -134,6 +134,8 @@ des-log-phase = "des.cli.log_phase:main"
 des-init-log = "des.cli.init_log:main"
 des-verify-integrity = "des.cli.verify_deliver_integrity:main"
 des-roadmap = "des.cli.roadmap:main"
+des-record-examine = "des.cli.record_examine:main"
+des-verify-ui = "des.cli.verify_ui:main"
 des-health-check = "des.cli.health_check:main"
 
 [tool.pytest.ini_options]
