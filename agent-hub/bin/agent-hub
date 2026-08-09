@@ -168,8 +168,11 @@ async function main() {
           body: directive.body,
         });
         const target = workspace.agents.find((agent) => agent.agentId === directive.to);
+        const targetHasUnstartedLease = directive.kind === 'watchdog-active-owner-ready'
+          && target?.status === 'ready'
+          && workspace.leases.some((lease) => lease.ownerId === directive.to);
         const targetIsIdle = target?.status === 'ready'
-          && !workspace.leases.some((lease) => lease.ownerId === directive.to);
+          && (!workspace.leases.some((lease) => lease.ownerId === directive.to) || targetHasUnstartedLease);
         const wake = target?.live
           ? await wakeTerminalAgent({
             agentId: target.agentId,

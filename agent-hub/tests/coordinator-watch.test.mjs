@@ -37,6 +37,22 @@ test('watchdog nudges only stale active lane owners', () => {
   assert.equal(directives[0].taskId, 'slice-05');
 });
 
+test('watchdog immediately nudges an active lane owner who still reports ready', () => {
+  const directives = coordinatorWatchDirectives({
+    agents: [
+      { agentId: 'coordinator', role: 'coordinator', live: true, status: 'working', lastSeenAt: NOW },
+      { agentId: 'unstarted', role: 'worker', live: true, status: 'ready', lastSeenAt: NOW },
+    ],
+    leases: [{ laneId: 'leased', taskId: 'slice-05-producer', ownerId: 'unstarted' }],
+  }, { now: NOW });
+  assert.deepEqual(directives.at(-1), {
+    to: 'unstarted',
+    kind: 'watchdog-active-owner-ready',
+    taskId: 'slice-05-producer',
+    body: 'Watchdog: lane leased is active but you report ready. Read and acknowledge your assignment, begin the leased work, and heartbeat working now.',
+  });
+});
+
 test('watchdog remains silent without a live coordinator', () => {
   assert.deepEqual(coordinatorWatchDirectives({
     agents: [{ agentId: 'worker', role: 'worker', live: true, status: 'ready', lastSeenAt: NOW }],

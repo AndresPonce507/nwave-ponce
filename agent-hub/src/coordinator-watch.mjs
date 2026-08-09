@@ -24,7 +24,17 @@ export function coordinatorWatchDirectives(workspace, {
 
   for (const lease of workspace.leases) {
     const owner = workspace.agents.find((agent) => agent.agentId === lease.ownerId);
-    if (!owner || !owner.live || now - owner.lastSeenAt <= staleAfterMs) continue;
+    if (!owner || !owner.live) continue;
+    if (owner.status === 'ready') {
+      directives.push({
+        to: owner.agentId,
+        kind: 'watchdog-active-owner-ready',
+        taskId: lease.taskId,
+        body: `Watchdog: lane ${lease.laneId} is active but you report ready. Read and acknowledge your assignment, begin the leased work, and heartbeat working now.`,
+      });
+      continue;
+    }
+    if (now - owner.lastSeenAt <= staleAfterMs) continue;
     directives.push({
       to: owner.agentId,
       kind: 'watchdog-stale-owner',
