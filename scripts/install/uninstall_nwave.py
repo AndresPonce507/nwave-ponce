@@ -25,6 +25,8 @@ try:
         PathUtils,
         confirm_action,
     )
+    from scripts.install.plugins.agent_hub_plugin import AgentHubPlugin
+    from scripts.install.plugins.base import InstallContext
 except ImportError:
     from install_des_hooks import DESHookInstaller
     from install_nwave import print_logo
@@ -35,6 +37,8 @@ except ImportError:
         PathUtils,
         confirm_action,
     )
+    from plugins.agent_hub_plugin import AgentHubPlugin
+    from plugins.base import InstallContext
 
 # ANSI color codes for --help output (only consumer)
 _ANSI_BLUE = "\033[0;34m"
@@ -80,6 +84,7 @@ class NWaveUninstaller:
         manifest_file = self.claude_config_dir / "nwave-manifest.txt"
         install_log = self.claude_config_dir / "nwave-install.log"
         backups_dir = self.claude_config_dir / "backups"
+        agent_hub_dir = Path.home() / ".nwave" / "agent-hub"
 
         if agents_dir.exists():
             installation_found = True
@@ -107,6 +112,10 @@ class NWaveUninstaller:
             if nwave_backups:
                 installation_found = True
                 self.logger.info("    📦 Found nWave backup directories")
+
+        if agent_hub_dir.exists() or agent_hub_dir.is_symlink():
+            installation_found = True
+            self.logger.info(f"    📂 Found nWave Agent Hub in: {agent_hub_dir}")
 
         # Check for DES hooks
         settings_file = self.claude_config_dir / "settings.json"
@@ -146,6 +155,7 @@ class NWaveUninstaller:
         self.logger.warn("    🗑️ All nWave agents")
         self.logger.warn("    🗑️ All nWave commands")
         self.logger.warn("    🗑️ DES hooks from Claude Code settings")
+        self.logger.warn("    🗑️ nWave-owned Agent Hub runtime and MCP registration")
         self.logger.warn("    🗑️ Configuration files and manifest")
         self.logger.warn("    🗑️ Installation logs and backup directories")
         self.logger.info("")
@@ -312,6 +322,25 @@ class NWaveUninstaller:
                     except OSError:
                         pass
 
+    def remove_agent_hub(self) -> None:
+        """Remove only Agent Hub state still owned by nWave Ponce."""
+        context = InstallContext(
+            claude_dir=self.claude_config_dir,
+            scripts_dir=Path(__file__).parent,
+            templates_dir=Path(__file__).parent,
+            logger=self.logger,
+            project_root=Path(__file__).parent.parent.parent,
+            framework_source=Path(__file__).parent.parent.parent,
+            dry_run=self.dry_run,
+        )
+        result = AgentHubPlugin().uninstall(context)
+        if result.success:
+            self.logger.info(f"  🗑️ {result.message}")
+            return
+        self.logger.warn(f"  ⚠️ {result.message}")
+        for error in result.errors:
+            self.logger.warn(f"    ⚠️ {error}")
+
     def remove_commands(self) -> None:
         """Remove nWave commands (delegates to shared nw-namespace remover)."""
         self._remove_nw_namespace_subdir("commands")
@@ -453,6 +482,7 @@ class NWaveUninstaller:
             ("DES Hooks", des_hooks_removed),
             ("Manifest", not manifest_file.exists()),
             ("Install Log", not install_log.exists()),
+            ("Agent Hub", not (Path.home() / ".nwave" / "agent-hub").exists()),
         ]
 
         errors = 0
@@ -613,6 +643,7 @@ def main():
     uninstaller.remove_skills()
     uninstaller.remove_commands()
     uninstaller.remove_lib_python()
+    uninstaller.remove_agent_hub()
     uninstaller.remove_des_hooks()
     uninstaller.remove_config_files()
     uninstaller.remove_backups()

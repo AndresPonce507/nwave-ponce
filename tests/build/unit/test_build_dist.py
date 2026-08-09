@@ -132,6 +132,26 @@ def mock_project(tmp_path):
     )
     (scripts_dir / "validate_step_file.py").write_text("# step file validator")
 
+    # agent-hub/ — runtime assets; build outputs must exclude local state/deps.
+    agent_hub_dir = tmp_path / "agent-hub"
+    (agent_hub_dir / "bin").mkdir(parents=True)
+    (agent_hub_dir / "src").mkdir()
+    (agent_hub_dir / "node_modules").mkdir()
+    (agent_hub_dir / "db").mkdir()
+    (agent_hub_dir / "tests").mkdir()
+    (agent_hub_dir / "bin" / "agent-hub").write_text("#!/bin/sh\n")
+    (agent_hub_dir / "bin" / "agent-hub-mcp").write_text("#!/bin/sh\n")
+    (agent_hub_dir / "src" / "agent-hub-server.mjs").write_text("export {};\n")
+    (agent_hub_dir / "src" / "agent-hub-stdio.mjs").write_text("export {};\n")
+    (agent_hub_dir / "package.json").write_text('{"name": "test-hub"}\n')
+    (agent_hub_dir / "package-lock.json").write_text('{"lockfileVersion": 3}\n')
+    (agent_hub_dir / "bootstrap.sh").write_text("#!/bin/sh\n")
+    (agent_hub_dir / "README.md").write_text("# Agent Hub\n")
+    (agent_hub_dir / "UPSTREAM.md").write_text("# Upstream\n")
+    (agent_hub_dir / "node_modules" / "dependency.js").write_text("module.exports = {}")
+    (agent_hub_dir / "db" / "messages.sqlite").write_bytes(b"local-state")
+    (agent_hub_dir / "tests" / "hub.test.mjs").write_text("// dev-only\n")
+
     return tmp_path
 
 
@@ -170,6 +190,8 @@ class TestDistStructureValidator:
         "skills",
         "scripts/des",
         "lib/python/des",
+        "agent-hub/bin",
+        "agent-hub/src",
     ]
 
     REQUIRED_FILES = ["MANIFEST.json"]
@@ -235,6 +257,29 @@ class TestDistStructureValidator:
     def test_dist_has_manifest(self, built_dist):
         """dist/ has MANIFEST.json."""
         assert (built_dist / "MANIFEST.json").exists()
+
+    def test_dist_has_agent_hub_runtime(self, built_dist):
+        """dist/agent-hub carries the runnable Hub and reproducible npm lock."""
+        expected = {
+            "bin/agent-hub",
+            "bin/agent-hub-mcp",
+            "src/agent-hub-server.mjs",
+            "src/agent-hub-stdio.mjs",
+            "package.json",
+            "package-lock.json",
+            "bootstrap.sh",
+            "README.md",
+            "UPSTREAM.md",
+        }
+        for relative_path in expected:
+            assert (built_dist / "agent-hub" / relative_path).is_file()
+
+    def test_dist_excludes_agent_hub_dependencies_state_and_tests(self, built_dist):
+        """Built assets never capture machine-local dependencies, state, or tests."""
+        agent_hub = built_dist / "agent-hub"
+        assert not (agent_hub / "node_modules").exists()
+        assert not (agent_hub / "db").exists()
+        assert not (agent_hub / "tests").exists()
 
     def test_dist_missing_source_fails(self, tmp_path):
         """Build fails cleanly when nWave/ source is missing."""
@@ -333,6 +378,7 @@ class TestDistManifest:
         assert "templates" in contents
         assert "skills" in contents
         assert "des_module" in contents
+        assert "agent_hub" in contents
 
     def test_manifest_counts_match_dist(self, built_dist):
         """Counts in manifest match actual files in dist/."""
@@ -344,6 +390,7 @@ class TestDistManifest:
 
         assert contents["agents"] == actual_agents
         assert contents["templates"] == actual_templates
+        assert contents["agent_hub"] == 9
 
 
 # ---------------------------------------------------------------------------

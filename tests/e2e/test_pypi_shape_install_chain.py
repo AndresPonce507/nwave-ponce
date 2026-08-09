@@ -314,6 +314,39 @@ class TestPyPIShapeWheelContents:
         assert agent_files, f"No nWave/agents/nw-* files in wheel: {pypi_shape_wheel}"
         assert task_files, f"No nWave/tasks/nw/* files in wheel: {pypi_shape_wheel}"
 
+    def test_wheel_contains_agent_hub_runtime(self, pypi_shape_wheel: Path) -> None:
+        """The release-patched wheel carries the complete Hub bootstrap surface."""
+        targets = (
+            "agent-hub/bin/agent-hub",
+            "agent-hub/bin/agent-hub-mcp",
+            "agent-hub/src/agent-hub-server.mjs",
+            "agent-hub/src/agent-hub-stdio.mjs",
+            "agent-hub/src/agent-hub-store.mjs",
+            "agent-hub/src/local-identity.mjs",
+            "agent-hub/src/terminal-wake.mjs",
+            "agent-hub/src/workspace-root.mjs",
+            "agent-hub/package.json",
+            "agent-hub/package-lock.json",
+            "agent-hub/bootstrap.sh",
+            "agent-hub/README.md",
+            "agent-hub/UPSTREAM.md",
+        )
+        present = _wheel_contains(pypi_shape_wheel, *targets)
+        missing = [path for path, exists in present.items() if not exists]
+        assert not missing, f"PyPI wheel missing Agent Hub assets: {missing}"
+
+    def test_wheel_excludes_agent_hub_local_artifacts(
+        self, pypi_shape_wheel: Path
+    ) -> None:
+        """Release packaging excludes installed dependencies and local state."""
+        import zipfile
+
+        with zipfile.ZipFile(pypi_shape_wheel) as zf:
+            names = zf.namelist()
+
+        assert not any(name.startswith("agent-hub/node_modules/") for name in names)
+        assert not any(name.startswith("agent-hub/db/") for name in names)
+
 
 @pytest.mark.e2e
 class TestPyPIShapeInstallChain:

@@ -70,6 +70,7 @@ try:
     )
     from scripts.install.installation_verifier import InstallationVerifier
     from scripts.install.output_formatter import format_error
+    from scripts.install.plugins.agent_hub_plugin import AgentHubPlugin
     from scripts.install.plugins.agents_plugin import AgentsPlugin
     from scripts.install.plugins.attribution_plugin import AttributionPlugin
     from scripts.install.plugins.base import InstallContext
@@ -99,6 +100,7 @@ except ImportError:
     )
     from installation_verifier import InstallationVerifier
     from output_formatter import format_error
+    from plugins.agent_hub_plugin import AgentHubPlugin
     from plugins.agents_plugin import AgentsPlugin
     from plugins.attribution_plugin import AttributionPlugin
     from plugins.base import InstallContext
@@ -370,6 +372,7 @@ class NWaveInstaller:
         registry.register(UtilitiesPlugin())
         registry.register(DESPlugin())
         registry.register(AttributionPlugin())
+        registry.register(AgentHubPlugin())
         # OpenCode plugins (registered when opencode detected)
         if target_platforms and "opencode" in target_platforms:
             opencode_skills = OpenCodeSkillsPlugin()

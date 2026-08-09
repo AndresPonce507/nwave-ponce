@@ -62,18 +62,38 @@ def test_offline_bundle_tarball_layout(tmp_path, fake_pip_download):
 
     with tarfile.open(bundle_path, "r:gz") as tf:
         names = tf.getnames()
+        install_script = tf.extractfile("install-offline.sh")
+        assert install_script is not None
+        install_text = install_script.read().decode("utf-8")
 
     has_install_script = any(
         n == "install-offline.sh" or n.endswith("/install-offline.sh") for n in names
     )
     has_dist_dir = any(n == "dist" or n.startswith("dist/") for n in names)
     has_wheels_dir = any(n == "wheels" or n.startswith("wheels/") for n in names)
+    required_hub_paths = {
+        "dist/agent-hub/bin/agent-hub",
+        "dist/agent-hub/bin/agent-hub-mcp",
+        "dist/agent-hub/src/agent-hub-server.mjs",
+        "dist/agent-hub/package.json",
+        "dist/agent-hub/package-lock.json",
+        "dist/agent-hub/bootstrap.sh",
+        "dist/agent-hub/README.md",
+    }
 
     assert has_install_script, (
         f"install-offline.sh missing from tarball. Contents: {names}"
     )
     assert has_dist_dir, f"dist/ directory missing from tarball. Contents: {names}"
     assert has_wheels_dir, f"wheels/ directory missing from tarball. Contents: {names}"
+    assert required_hub_paths <= set(names), (
+        f"Agent Hub assets missing from offline bundle: "
+        f"{sorted(required_hub_paths - set(names))}"
+    )
+    assert not any(name.startswith("dist/agent-hub/node_modules/") for name in names)
+    assert not any(name.startswith("dist/agent-hub/db/") for name in names)
+    assert "NWAVE_OFFLINE=1 nwave-ai install" in install_text
+    assert "npm ci" not in install_text
 
 
 class TestSha256CompanionFile:

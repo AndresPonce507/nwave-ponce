@@ -15,12 +15,18 @@ packages = ["nwave_ai", "src/des"]
 "nWave/VERSION" = "nWave/VERSION"
 "nWave/README.md" = "nWave/README.md"
 "scripts/install" = "scripts/install"
-"scripts/hooks" = "scripts/hooks"
 "scripts/shared" = "scripts/shared"
 "scripts/install_nwave_target_hooks.py" = "scripts/install_nwave_target_hooks.py"
 "scripts/validate_step_file.py" = "scripts/validate_step_file.py"
 "src/des" = "nWave/lib/python/des"
 "schemas" = "schemas"
+"agent-hub/bin" = "agent-hub/bin"
+"agent-hub/src" = "agent-hub/src"
+"agent-hub/package.json" = "agent-hub/package.json"
+"agent-hub/package-lock.json" = "agent-hub/package-lock.json"
+"agent-hub/bootstrap.sh" = "agent-hub/bootstrap.sh"
+"agent-hub/README.md" = "agent-hub/README.md"
+"agent-hub/UPSTREAM.md" = "agent-hub/UPSTREAM.md"
 
 [project]
 name = "nwave-ai"
@@ -124,10 +130,10 @@ test = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/nWave-ai/nWave"
-Documentation = "https://github.com/nWave-ai/nWave#readme"
-Repository = "https://github.com/nWave-ai/nWave"
-Issues = "https://github.com/nWave-ai/nWave/issues"
+Homepage = "https://github.com/AndresPonce507/nwave-ponce"
+Documentation = "https://github.com/AndresPonce507/nwave-ponce#readme"
+Repository = "https://github.com/AndresPonce507/nwave-ponce"
+Issues = "https://github.com/AndresPonce507/nwave-ponce/issues"
 
 [project.scripts]
 nwave-ai = "nwave_ai.cli:main"

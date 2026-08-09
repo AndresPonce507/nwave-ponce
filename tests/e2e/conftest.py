@@ -291,6 +291,7 @@ _SANDBOX_INCLUDES: tuple[str, ...] = (
     "src",
     "nwave_ai",
     "schemas",
+    "agent-hub",
     "pyproject.toml",
     "README.md",
     "LICENSE",

@@ -257,6 +257,19 @@ def run_dist_build(skills_source_dir: Path, tmp_path: Path):
     (project_root / "nWave" / "framework-catalog.yaml").write_text(
         "agents: {}\n", encoding="utf-8"
     )
+    agent_hub = project_root / "agent-hub"
+    (agent_hub / "bin").mkdir(parents=True, exist_ok=True)
+    (agent_hub / "src").mkdir(exist_ok=True)
+    (agent_hub / "bin" / "agent-hub").write_text("#!/bin/sh\n")
+    (agent_hub / "src" / "agent-hub-server.mjs").write_text("export {};\n")
+    for filename in (
+        "package.json",
+        "package-lock.json",
+        "bootstrap.sh",
+        "README.md",
+        "UPSTREAM.md",
+    ):
+        (agent_hub / filename).write_text("{}\n")
 
     # Import and run the real DistBuilder
     real_scripts = str(Path(__file__).resolve().parents[5] / "scripts")

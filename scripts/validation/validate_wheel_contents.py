@@ -83,6 +83,7 @@ def build_wheel_manifest() -> WheelManifest:
     The nwave wheel (built by hatchling) should contain:
       - des/ package (DES runtime: domain, application, adapters, ports, cli, config)
       - install/ package (installer scripts and plugins)
+      - agent-hub/ runtime, launchers, dependency lock, bootstrap, and docs
 
     It must NOT contain (mirrors the e2e privacy contract in
     ``tests/e2e/test_wheel_privacy_contract.py``; SSOT pinned by
@@ -97,6 +98,8 @@ def build_wheel_manifest() -> WheelManifest:
       - scripts/hooks/      (pre-commit hook scripts, dev-only)
       - scripts/framework/  (framework build utilities, dev-only)
       - scripts/validation/ (CI validators, dev-only)
+      - agent-hub/node_modules/ (dependencies must be installed from the lockfile)
+      - agent-hub/db/           (local runtime state)
     """
     return WheelManifest(
         required_prefixes=[
@@ -109,6 +112,19 @@ def build_wheel_manifest() -> WheelManifest:
             "des/config/",
             "scripts/install/install_nwave.py",
             "scripts/install/plugins/",
+            "agent-hub/bin/agent-hub",
+            "agent-hub/bin/agent-hub-mcp",
+            "agent-hub/src/agent-hub-server.mjs",
+            "agent-hub/src/agent-hub-stdio.mjs",
+            "agent-hub/src/agent-hub-store.mjs",
+            "agent-hub/src/local-identity.mjs",
+            "agent-hub/src/terminal-wake.mjs",
+            "agent-hub/src/workspace-root.mjs",
+            "agent-hub/package.json",
+            "agent-hub/package-lock.json",
+            "agent-hub/bootstrap.sh",
+            "agent-hub/README.md",
+            "agent-hub/UPSTREAM.md",
         ],
         forbidden_prefixes=[
             "docs/analysis/",
@@ -121,6 +137,8 @@ def build_wheel_manifest() -> WheelManifest:
             "scripts/hooks/",
             "scripts/framework/",
             "scripts/validation/",
+            "agent-hub/node_modules/",
+            "agent-hub/db/",
         ],
     )
 

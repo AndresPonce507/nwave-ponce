@@ -1,0 +1,105 @@
+#!/usr/bin/env node
+
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+import { AgentHubStore } from '../src/agent-hub-store.mjs';
+import { detectLocalIdentity } from '../src/local-identity.mjs';
+import { wakeTerminalAgent } from '../src/terminal-wake.mjs';
+
+const dbPath = process.env.AGENT_HUB_DB_PATH || join(homedir(), '.agent-hub', 'hub.sqlite3');
+const store = new AgentHubStore({ dbPath });
+
+function print(value) {
+  return new Promise((resolveWrite, reject) => {
+    process.stdout.write(`${JSON.stringify(value, null, 2)}\n`, (error) => {
+      if (error) reject(error);
+      else resolveWrite();
+    });
+  });
+}
+
+function usage() {
+  process.stderr.write('usage: agent-hub identity | join [repo] | leave [agent-id] [repo] | inbox [agent-id] [repo] | status [repo] | send <agent-id> <message...>\n');
+}
+
+async function main() {
+  const [command, ...args] = process.argv.slice(2);
+  const identity = detectLocalIdentity();
+
+  if (command === 'identity') {
+    await print(identity);
+    return;
+  }
+
+  if (command === 'join') {
+    const repoRoot = resolve(args[0] || identity.repoRoot);
+    await print(store.joinWorkspace({
+      agentId: identity.agentId,
+      kind: identity.kind,
+      repoRoot,
+      role: 'auto',
+      terminal: identity.terminal,
+      metadata: { transport: 'cli' },
+    }));
+    return;
+  }
+
+  if (command === 'inbox') {
+    const agentId = args[0] || identity.agentId;
+    const repoRoot = args[1] ? resolve(args[1]) : null;
+    const messages = store.inbox({ agentId, repoRoot });
+    await print({ agentId, messages, acknowledged: messages.length });
+    if (messages.length > 0) {
+      store.acknowledgeMessages({ agentId, messageIds: messages.map(({ messageId }) => messageId) });
+    }
+    return;
+  }
+
+  if (command === 'leave') {
+    await print(store.leaveWorkspace({
+      agentId: args[0] || identity.agentId,
+      repoRoot: resolve(args[1] || identity.repoRoot),
+    }));
+    return;
+  }
+
+  if (command === 'status') {
+    await print(store.status({ repoRoot: resolve(args[0] || identity.repoRoot) }));
+    return;
+  }
+
+  if (command === 'send') {
+    const [to, ...words] = args;
+    const body = words.join(' ').trim();
+    if (!to || !body) throw new TypeError('send requires an agent id and message');
+    const repoRoot = identity.repoRoot;
+    store.joinWorkspace({
+      agentId: identity.agentId,
+      kind: identity.kind,
+      repoRoot,
+      role: 'auto',
+      terminal: identity.terminal,
+      metadata: { transport: 'cli' },
+    });
+    const sent = store.sendMessage({ from: identity.agentId, to, repoRoot, body });
+    const target = store.status({ repoRoot }).agents.find(({ agentId }) => agentId === to);
+    const wake = target?.live
+      ? await wakeTerminalAgent({ agentId: to, kind: target.kind, terminal: target.terminal })
+      : { status: 'durable-only', reason: 'target is not live' };
+    await print({ ...sent, wake });
+    return;
+  }
+
+  usage();
+  process.exitCode = 2;
+}
+
+try {
+  await main();
+} catch (error) {
+  process.stderr.write(`agent-hub: ${error instanceof Error ? error.message : String(error)}\n`);
+  process.exitCode = 1;
+} finally {
+  store.close();
+}

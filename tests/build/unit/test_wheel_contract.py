@@ -86,6 +86,40 @@ class TestValidWheelPassesAllChecks:
             + "\n".join(f"  - [{v.category}] {v.message}" for v in violations)
         )
 
+    @pytest.mark.parametrize(
+        "required_path",
+        [
+            "agent-hub/bin/agent-hub",
+            "agent-hub/bin/agent-hub-mcp",
+            "agent-hub/src/agent-hub-server.mjs",
+            "agent-hub/src/agent-hub-stdio.mjs",
+            "agent-hub/src/agent-hub-store.mjs",
+            "agent-hub/src/local-identity.mjs",
+            "agent-hub/src/terminal-wake.mjs",
+            "agent-hub/src/workspace-root.mjs",
+            "agent-hub/package.json",
+            "agent-hub/package-lock.json",
+            "agent-hub/bootstrap.sh",
+            "agent-hub/README.md",
+            "agent-hub/UPSTREAM.md",
+        ],
+    )
+    def test_real_wheel_contains_agent_hub_runtime(
+        self, wheel_contents: WheelContents, required_path: str
+    ):
+        """The source wheel includes every asset needed to bootstrap the Hub."""
+        assert required_path in wheel_contents.file_paths
+
+    @pytest.mark.parametrize("forbidden_prefix", ["node_modules/", "db/"])
+    def test_real_wheel_excludes_agent_hub_local_artifacts(
+        self, wheel_contents: WheelContents, forbidden_prefix: str
+    ):
+        """The source wheel excludes installed npm deps and local Hub state."""
+        assert not any(
+            path.startswith(f"agent-hub/{forbidden_prefix}")
+            for path in wheel_contents.file_paths
+        )
+
 
 # ---------------------------------------------------------------------------
 # Scenario: Missing DES module fails the gate
@@ -212,6 +246,8 @@ class TestPrivateFileInWheelFails:
             (".github/workflows/ci.yml", "CI workflows"),
             ("docs/feature/d-zt-01/deliver/roadmap.json", "feature docs"),
             ("pyproject.toml", "build config at wheel root"),
+            ("agent-hub/node_modules/zod/index.js", "installed Hub dependencies"),
+            ("agent-hub/db/messages.sqlite", "local Hub state"),
         ],
     )
     def test_forbidden_file_detected(self, forbidden_path: str, description: str):

@@ -51,7 +51,7 @@ _INSTALL_SCRIPT_CONTENT = """\
 set -e
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 pip install --no-index --find-links "$SCRIPT_DIR/wheels" nwave-ai
-nwave-ai install
+NWAVE_OFFLINE=1 nwave-ai install
 nwave-ai doctor
 """
 

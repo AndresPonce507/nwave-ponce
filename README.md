@@ -1,8 +1,12 @@
-# nWave
+# nWave Ponce
 
-AI agents that guide you from idea to working code, with human judgment at every gate.
+The Ponce edition of nWave 3.15.1, with safe parallel delivery, UI quality mandates, source-blind
+Vera examination, and local cross-terminal coordination for Codex and Claude Code.
 
-nWave runs inside [Claude Code](https://claude.com/product/claude-code). It breaks feature delivery into seven waves (discover, diverge, discuss, design, devops, distill, deliver). Specialized agents produce artifacts at each wave. You review and approve before proceeding.
+nWave Ponce runs inside [Claude Code](https://claude.com/product/claude-code) and Codex. It breaks
+feature delivery into seven waves (discover, diverge, discuss, design, devops, distill, deliver).
+Specialized agents produce artifacts at each wave. During DELIVER, independent reviewers and the
+configured digital twin may resolve routine gates autonomously while preserving the same evidence.
 
 ## Install in 5 Minutes
 
@@ -23,6 +27,28 @@ nwave-ai doctor
 ```
 
 Restart Claude Code after step 3. The installer prints a success panel with the installed version number; run `nwave-ai doctor` to confirm everything is healthy.
+
+### Safe parallel Codex and Claude terminals
+
+nWave Ponce includes a local MCP coordination hub for parallel DELIVER lanes. It uses durable SQLite
+mail, collision-checked worktree leases, structured assignments, coordinator failover, and verified
+commit and test evidence. It works outside tmux and never types into a terminal prompt.
+
+```bash
+git clone https://github.com/AndresPonce507/nwave-ponce.git
+cd nwave-ponce
+uv tool install --editable . --force
+nwave-ai install --platform all
+```
+
+On macOS with Node.js 22.13 or newer, the normal nWave install also installs the hub into the stable
+`~/.nwave/agent-hub/current` runtime and configures detected Codex and Claude clients. It never
+overwrites a different existing `agent_hub` MCP registration. The standalone
+`bash agent-hub/bootstrap.sh` command remains available for hub-only installation.
+
+Restart open Codex and Claude sessions after installation. The first terminal to join a repository
+coordinates. Later terminals receive only dependency-ready, non-overlapping work. See
+[`agent-hub/README.md`](agent-hub/README.md) for the protocol and safety rules.
 
 ## Your First Command
 
@@ -81,7 +107,8 @@ For upgrading from v3.3 or earlier, see [Breaking Changes](#breaking-changes) be
  generates    artifacts      validates   approves    continues
 ```
 
-Each wave produces artifacts that you review before the next wave begins. The machine never runs unsupervised end-to-end.
+Each wave produces auditable artifacts before the next wave begins. The parallel coordinator never
+bypasses dependency, acceptance, UI, Vera, test, or integration gates.
 
 The workflow has seven waves. Entry point depends on your context:
 
