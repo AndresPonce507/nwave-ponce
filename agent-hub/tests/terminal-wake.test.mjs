@@ -52,6 +52,7 @@ test('an idle terminal that opted in receives a fixed direct inbox nudge', async
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], '/usr/bin/osascript');
   assert.match(calls[0][1].join(' '), /System Events/);
+  assert.match(calls[0][1].join(' '), /delay 0\.35/);
   assert.match(calls[0][1].join(' '), /key code 36/);
   assert.match(calls[0][1].join(' '), /\/dev\/ttys009/);
   assert.match(calls[0][1].join(' '), /message #42 is waiting/);

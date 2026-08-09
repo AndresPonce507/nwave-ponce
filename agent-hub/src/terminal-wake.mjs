@@ -31,6 +31,7 @@ on run argv
   tell application "System Events"
     tell process "Terminal"
       keystroke nudge
+      delay 0.35
       key code 36
     end tell
   end tell

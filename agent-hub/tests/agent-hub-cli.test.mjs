@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -24,6 +24,10 @@ function terminalIdentity({ dbPath, agentId, repoRoot }) {
     AGENT_HUB_REPO_ROOT: repoRoot,
     AGENT_HUB_TTY: `/dev/${agentId}`,
   };
+}
+
+function delay(milliseconds) {
+  return new Promise((resolveDelay) => setTimeout(resolveDelay, milliseconds));
 }
 
 test('CLI inbox acknowledges only durable mail addressed to its explicit terminal identity', () => {
@@ -149,4 +153,48 @@ test('CLI send keeps a terminal on its prior joined workspace instead of rebindi
     ['This must remain on the joined repository.'],
   );
   verificationStore.close();
+});
+
+test('CLI watchdog uses a one-pass durable directive instead of claiming work itself', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agent-hub-cli-watch-'));
+  const dbPath = join(root, 'hub.sqlite3');
+  const repoRoot = join(root, 'repo');
+  const store = new AgentHubStore({ dbPath });
+  store.joinWorkspace({ agentId: 'coordinator', kind: 'codex', repoRoot, role: 'coordinator' });
+  store.joinWorkspace({ agentId: 'worker', kind: 'codex', repoRoot, role: 'worker' });
+  store.close();
+
+  const result = run(['watch', '--once', repoRoot], terminalIdentity({ dbPath, agentId: 'worker', repoRoot }));
+  assert.equal(result.directives.length, 1);
+  assert.equal(result.directives[0].to, 'coordinator');
+  assert.equal(result.directives[0].wake.status, 'notified');
+  const verificationStore = new AgentHubStore({ dbPath });
+  assert.equal(verificationStore.inbox({ agentId: 'coordinator' }).length, 1);
+  assert.deepEqual(verificationStore.status({ repoRoot }).leases, []);
+  verificationStore.close();
+});
+
+test('CLI watchdog remains alive for recurring 20-second-or-less passes', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'agent-hub-cli-watch-live-'));
+  const dbPath = join(root, 'hub.sqlite3');
+  const repoRoot = join(root, 'repo');
+  const store = new AgentHubStore({ dbPath });
+  store.joinWorkspace({ agentId: 'coordinator', kind: 'codex', repoRoot, role: 'coordinator' });
+  store.joinWorkspace({ agentId: 'worker', kind: 'codex', repoRoot, role: 'worker' });
+  store.close();
+
+  const child = spawn(process.execPath, [CLI, 'watch', repoRoot], {
+    env: {
+      ...terminalIdentity({ dbPath, agentId: 'worker', repoRoot }),
+      AGENT_HUB_WATCH_INTERVAL_MS: '1000',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  child.stdout.on('data', (chunk) => { stdout += chunk; });
+  await delay(1_250);
+  assert.equal(child.exitCode, null);
+  child.kill('SIGTERM');
+  await new Promise((resolveExit) => child.once('exit', resolveExit));
+  assert.ok((stdout.match(/"directives"/g) || []).length >= 2, stdout);
 });

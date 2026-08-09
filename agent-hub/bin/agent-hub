@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { AgentHubStore } from '../src/agent-hub-store.mjs';
+import { coordinatorWatchDirectives } from '../src/coordinator-watch.mjs';
 import { detectLocalIdentity } from '../src/local-identity.mjs';
 import { wakeTerminalAgent } from '../src/terminal-wake.mjs';
 
@@ -20,7 +21,7 @@ function print(value) {
 }
 
 function usage() {
-  process.stderr.write('usage: agent-hub identity | join [repo] | leave [agent-id] [repo] | inbox [--read-only] [agent-id] [repo] | status [repo] | send <agent-id> <message...>\n');
+  process.stderr.write('usage: agent-hub identity | join [repo] | leave [agent-id] [repo] | inbox [--read-only] [agent-id] [repo] | status [repo] | send <agent-id> <message...> | watch [--once] [--direct-input] [repo]\n');
 }
 
 function inboxRequest(args, identity) {
@@ -142,6 +143,54 @@ async function main() {
       : { status: 'durable-only', reason: 'target is not live' };
     await print({ ...sent, wake });
     return;
+  }
+
+  if (command === 'watch') {
+    ensureBound(identity, binding);
+    const once = args.includes('--once');
+    const forceDirectInput = args.includes('--direct-input') || process.env.AGENT_HUB_WATCHDOG_DIRECT_INPUT === '1';
+    const repoArgument = args.find((argument) => argument !== '--once' && argument !== '--direct-input');
+    const repoRoot = resolve(repoArgument || store.bindingForAgent(identity.agentId).repoRoot);
+    const intervalMs = Number(process.env.AGENT_HUB_WATCH_INTERVAL_MS || 20_000);
+    if (!Number.isFinite(intervalMs) || intervalMs < 1_000 || intervalMs > 60_000) {
+      throw new TypeError('AGENT_HUB_WATCH_INTERVAL_MS must be between 1000 and 60000');
+    }
+    const runPass = async () => {
+      const workspace = store.status({ repoRoot });
+      const sent = [];
+      for (const directive of coordinatorWatchDirectives(workspace)) {
+        const delivery = store.sendMessage({
+          from: identity.agentId,
+          to: directive.to,
+          repoRoot: workspace.repoRoot,
+          kind: directive.kind,
+          taskId: directive.taskId ?? null,
+          body: directive.body,
+        });
+        const target = workspace.agents.find((agent) => agent.agentId === directive.to);
+        const targetIsIdle = target?.status === 'ready'
+          && !workspace.leases.some((lease) => lease.ownerId === directive.to);
+        const wake = target?.live
+          ? await wakeTerminalAgent({
+            agentId: target.agentId,
+            kind: target.kind,
+            terminal: target.terminal,
+            messageId: delivery.messageId,
+            directInput: forceDirectInput && targetIsIdle,
+          })
+          : { status: 'durable-only', reason: 'target is not live' };
+        sent.push({ ...directive, ...delivery, wake });
+      }
+      return { repoRoot: workspace.repoRoot, directives: sent };
+    };
+    if (once) {
+      await print(await runPass());
+      return;
+    }
+    await print(await runPass());
+    await new Promise(() => setInterval(() => {
+      runPass().then(print).catch((error) => process.stderr.write(`agent-hub watch: ${error.message}\n`));
+    }, intervalMs));
   }
 
   usage();
