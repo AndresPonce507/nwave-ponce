@@ -221,6 +221,15 @@ INPUT: "{feature-description}"
                required integration gates are green. Integration still waits for all
                run work lanes to finish successfully; it is never a shortcut around
                the dependency or serial-merge barriers.
+            **No prompt-idle escape.** A coordinator with an active lane, a ready
+            worker, an unresolved gate, or an unsealed candidate MUST NOT end its
+            turn, wait for user input, or remain at an interactive prompt. It
+            immediately begins the next control pass. Any Hub peer that observes this
+            state sends a `coordinator-idle-with-live-work` directive and records the
+            stale status. The coordinator resumes from durable run state, assigns the
+            next legal lane, or records the concrete gate it is driving. A queued
+            prompt not authored by the coordinator is never submitted; use durable Hub
+            mail and wait for the terminal owner to resume safely instead.
         d2. Create one clean git worktree and branch per eligible step at its declared
             base commit. Then use `dispatch_lane`, declaring a unique task ID plus
             that existing worktree's exact branch, base commit, paths, flows,

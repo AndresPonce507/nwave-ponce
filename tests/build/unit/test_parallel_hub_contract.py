@@ -73,6 +73,9 @@ def test_deliver_surfaces_require_a_persistent_bounded_coordinator_cadence() -> 
             "Typing alone is not delivery",
             "active processing or a response",
             "Never submit an existing queued prompt",
+            "No prompt-idle escape",
+            "coordinator-idle-with-live-work",
+            "MUST NOT end its turn",
             "immediate gate handoff",
             "all required integration gates are green",
         ):

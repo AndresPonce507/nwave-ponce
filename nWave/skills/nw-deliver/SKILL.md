@@ -244,6 +244,14 @@ At the start of execution, create these tasks using TaskCreate and follow them i
       integration gates are green. Integration still waits for all run work lanes to
       finish successfully; it is never a shortcut around the dependency or serial-merge
       barriers.
+   **No prompt-idle escape.** A coordinator with an active lane, a ready worker, an
+   unresolved gate, or an unsealed candidate MUST NOT end its turn, wait for user
+   input, or remain at an interactive prompt. It immediately begins the next control
+   pass. Any Hub peer that observes this state sends a `coordinator-idle-with-live-work`
+   directive and records the stale status. The coordinator resumes from the durable
+   run state, assigns the next legal lane, or records the concrete gate it is driving.
+   A queued prompt not authored by the coordinator is never submitted; use durable Hub
+   mail and wait for the terminal owner to resume safely instead.
    Workers MUST stay inside that leased scope, publish decisions and blockers through
    the hub, and use the envelope's `laneId` for `renew_lane` and `finish_lane`.
    Successful completion evidence has this exact shape:
