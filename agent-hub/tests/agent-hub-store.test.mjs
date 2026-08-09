@@ -184,6 +184,24 @@ test('a live worker is promoted immediately when the coordinator leaves', () => 
   assert.match(notification[0].body, /now the live coordinator/);
 });
 
+test('a live coordinator cannot self-demote and handoff is atomic to one live worker', () => {
+  const { store } = fixture();
+  joinAgent(store, 'codex-one');
+  joinAgent(store, 'codex-two');
+  assert.throws(
+    () => joinAgent(store, 'codex-one', 'worker'),
+    /must use handoffCoordinator/,
+  );
+  const handoff = store.handoffCoordinator({
+    fromAgentId: 'codex-one', toAgentId: 'codex-two', repoRoot: '/repo',
+  });
+  assert.equal(handoff.coordinator, 'codex-two');
+  const roles = store.status({ repoRoot: '/repo' }).agents.map(({ agentId, role }) => [agentId, role]);
+  assert.deepEqual(roles, [['codex-one', 'worker'], ['codex-two', 'coordinator']]);
+  assert.match(store.inbox({ agentId: 'codex-two' })[0].body, /Coordinator handoff complete/);
+  store.close();
+});
+
 test('real and symlinked repository paths share one workspace', () => {
   const { store } = fixture();
   const root = mkdtempSync(join(tmpdir(), 'agent-hub-repo-'));

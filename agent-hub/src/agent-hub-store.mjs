@@ -581,6 +581,9 @@ export class AgentHubStore {
     try {
       const existingBinding = this.db.prepare('SELECT * FROM agents WHERE agent_id = ?').get(id);
       const previousRoot = existingBinding?.repo_root ?? null;
+      if (existingBinding?.repo_root === root && existingBinding.role === 'coordinator' && role !== 'auto' && role !== 'coordinator') {
+        throw new CoordinationConflict(`active coordinator ${id} must use handoffCoordinator or leaveWorkspace`);
+      }
       if (previousRoot && previousRoot !== root) {
         this.#expireLeases(previousRoot, now);
         const activeLane = this.db.prepare(`
@@ -644,6 +647,38 @@ export class AgentHubStore {
       this.#event(root, 'agent-joined', id, null, { role: selectedRole, kind: kind.trim() }, now);
       this.db.exec('COMMIT');
       return { agentId: id, repoRoot: root, role: selectedRole, lastSeenAt: now };
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  handoffCoordinator({ fromAgentId, toAgentId, repoRoot }) {
+    const from = requireId(fromAgentId, 'fromAgentId');
+    const to = requireId(toAgentId, 'toAgentId');
+    if (from === to) throw new TypeError('coordinator handoff requires distinct agents');
+    const root = canonicalRepoRoot(repoRoot);
+    const now = this.clock();
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const source = this.#requireAgent(from, root);
+      const target = this.#requireAgent(to, root);
+      if (source.role !== 'coordinator' || source.status === 'offline' || Number(source.last_seen_at) <= now - AGENT_TTL_MS) {
+        throw new CoordinationConflict(`agent ${from} is not the live coordinator for ${root}`);
+      }
+      if (target.role !== 'worker' || target.status === 'offline' || Number(target.last_seen_at) <= now - AGENT_TTL_MS) {
+        throw new CoordinationConflict(`handoff target ${to} must be a live worker for ${root}`);
+      }
+      this.db.prepare(`UPDATE agents SET role = 'worker' WHERE agent_id = ? AND repo_root = ? AND role = 'coordinator'`).run(from, root);
+      const promoted = this.db.prepare(`UPDATE agents SET role = 'coordinator', last_seen_at = ? WHERE agent_id = ? AND repo_root = ? AND role = 'worker'`).run(now, to, root);
+      if (promoted.changes !== 1) throw new CoordinationConflict(`handoff target ${to} changed during transfer`);
+      this.db.prepare(`
+        INSERT INTO messages (sender, recipient, repo_root, kind, body, task_id, created_at)
+        VALUES (?, ?, ?, 'status', ?, NULL, ?)
+      `).run('agent-hub', to, root, `Coordinator handoff complete: ${from} transferred delivery coordination to you.`, now);
+      this.#event(root, 'coordinator-handed-off', to, null, { from, to }, now);
+      this.db.exec('COMMIT');
+      return { repoRoot: root, fromAgentId: from, toAgentId: to, coordinator: to };
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
