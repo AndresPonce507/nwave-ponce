@@ -58,3 +58,21 @@ test('an immutable Agent Hub release never becomes an auto-registered workspace'
   assert.equal(identity.repoRoot, canonicalWorkspaceRoot(release));
   assert.equal(identity.autoRegister, false);
 });
+
+test('a global MCP child started at the home directory stays unbound until a project joins', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'agent-hub-global-home-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+
+  const identity = detectLocalIdentity({
+    cwd: home,
+    env: {
+      HOME: home,
+      AGENT_HUB_AGENT_ID: 'codex-global-child',
+      AGENT_HUB_KIND: 'codex',
+      AGENT_HUB_TTY: '/dev/ttys010',
+    },
+  });
+
+  assert.equal(identity.repoRoot, canonicalWorkspaceRoot(home));
+  assert.equal(identity.autoRegister, false);
+});

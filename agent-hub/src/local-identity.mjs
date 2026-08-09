@@ -80,11 +80,20 @@ export function detectLocalIdentity({
   const agentId = env.AGENT_HUB_AGENT_ID || `${safeIdPart(kind)}-${safeIdPart(suffix)}`;
   const repoRoot = discoverRepoRoot(cwd, env.AGENT_HUB_REPO_ROOT);
   const terminalApp = env.AGENT_HUB_TERMINAL_APP || (tty ? 'Terminal' : null);
+  // A global Codex MCP server is often started from the user's home directory,
+  // even when the resumed conversation belongs to a project elsewhere.  Treat
+  // that directory as unbound unless the caller explicitly supplied a project
+  // root.  agent-hub-stdio restores a known terminal binding before it
+  // auto-registers, so a returning project terminal remains automatic.
+  const startedAtHome = canonicalPath(cwd) === canonicalPath(env.HOME || homedir());
+  const explicitlyScoped = typeof env.AGENT_HUB_REPO_ROOT === 'string'
+    && env.AGENT_HUB_REPO_ROOT.trim() !== '';
   return {
     agentId,
     kind,
     repoRoot,
-    autoRegister: !isAgentHubRuntimeRelease(repoRoot, { home: env.HOME || homedir() }),
+    autoRegister: !isAgentHubRuntimeRelease(repoRoot, { home: env.HOME || homedir() })
+      && (explicitlyScoped || !startedAtHome),
     terminal: {
       tty,
       app: terminalApp,
