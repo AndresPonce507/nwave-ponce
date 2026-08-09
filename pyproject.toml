@@ -3,7 +3,7 @@ requires = ["hatchling>=1.21.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["nwave_ai"]
+packages = ["nwave_ai", "src/des"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "nWave/agents" = "nWave/agents"
@@ -18,7 +18,7 @@ packages = ["nwave_ai"]
 "scripts/shared" = "scripts/shared"
 "scripts/install_nwave_target_hooks.py" = "scripts/install_nwave_target_hooks.py"
 "scripts/validate_step_file.py" = "scripts/validate_step_file.py"
-"lib/python/des" = "nWave/lib/python/des"
+"src/des" = "nWave/lib/python/des"
 "schemas" = "schemas"
 
 [project]

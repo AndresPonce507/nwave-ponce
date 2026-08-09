@@ -14,7 +14,9 @@ The application layer only sees PhaseEvent domain objects.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
+from des.application.execution_event_store import read_isolated_events
 from des.domain.phase_event import PhaseEvent, PhaseEventParser
 from des.ports.driven_ports.execution_log_reader import (
     ExecutionLogReader,
@@ -74,7 +76,7 @@ class JsonExecutionLogReader(ExecutionLogReader):
             LogFileCorrupted: If the log file cannot be parsed
         """
         data = self._load_json(log_path)
-        raw_events = data.get("events", [])
+        raw_events = [*data.get("events", []), *self._isolated_events(log_path)]
         return self._parser.parse_many(raw_events, step_id)
 
     def read_all_events(self, log_path: str) -> list[PhaseEvent]:
@@ -91,7 +93,7 @@ class JsonExecutionLogReader(ExecutionLogReader):
             LogFileCorrupted: If the log file cannot be parsed
         """
         data = self._load_json(log_path)
-        raw_events = data.get("events", [])
+        raw_events = [*data.get("events", []), *self._isolated_events(log_path)]
         return self._parser.parse_all(raw_events)
 
     def _load_json(self, log_path: str) -> dict:
@@ -121,6 +123,12 @@ class JsonExecutionLogReader(ExecutionLogReader):
             )
 
         return data
+
+    def _isolated_events(self, log_path: str) -> list[dict[str, object]]:
+        try:
+            return read_isolated_events(Path(log_path).parent)
+        except ValueError as exc:
+            raise LogFileCorrupted(str(exc)) from exc
 
 
 # Backward-compatible alias

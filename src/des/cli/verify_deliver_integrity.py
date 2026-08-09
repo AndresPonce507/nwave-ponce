@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 
 from des.adapters.driven.config.des_config import DESConfig
+from des.application.execution_event_store import read_isolated_events
 from des.domain._roadmap_helpers import (
     extract_step_ids as _extract_step_ids,
 )
@@ -141,6 +142,14 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     exec_log = json.loads(exec_log_path.read_text())
+    try:
+        isolated_events = read_isolated_events(project_dir)
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 2
+    if isolated_events:
+        exec_log = dict(exec_log)
+        exec_log["events"] = [*exec_log.get("events", []), *isolated_events]
 
     step_ids = _extract_step_ids(roadmap)
     entries = _parse_execution_log(exec_log)

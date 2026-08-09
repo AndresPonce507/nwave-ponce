@@ -8,6 +8,7 @@ and mock get_tdd_schema.
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -281,6 +282,73 @@ class TestLogPhaseMultipleEntriesSequential:
         for i, phase in enumerate(phases):
             assert isinstance(events[i], dict)
             assert events[i]["p"] == phase
+
+
+class TestLogPhaseIsolatedLane:
+    """Parallel lanes keep evidence without sharing a mutable JSON document."""
+
+    def test_isolated_lane_writes_a_conflict_free_step_event(
+        self, tmp_path, mock_schema
+    ):
+        from des.application.execution_event_store import read_isolated_events
+        from des.cli.log_phase import main
+
+        log_path = _create_execution_log(tmp_path)
+        result = main(
+            [
+                "--project-dir",
+                str(tmp_path),
+                "--step-id",
+                "01-01",
+                "--phase",
+                "GREEN",
+                "--status",
+                "EXECUTED",
+                "--data",
+                "PASS",
+                "--isolated-lane",
+            ]
+        )
+
+        assert result == 0
+        assert json.loads(log_path.read_text())["events"] == []
+        events = read_isolated_events(tmp_path)
+        assert len(events) == 1
+        assert events[0]["sid"] == "01-01"
+        assert events[0]["p"] == "GREEN"
+        assert events[0]["s"] == "EXECUTED"
+        assert events[0]["d"] == "PASS"
+
+    def test_parallel_isolated_events_do_not_lose_evidence(self, tmp_path, mock_schema):
+        from des.application.execution_event_store import read_isolated_events
+        from des.cli.log_phase import main
+
+        _create_execution_log(tmp_path)
+
+        def append(step_id: str) -> int:
+            return main(
+                [
+                    "--project-dir",
+                    str(tmp_path),
+                    "--step-id",
+                    step_id,
+                    "--phase",
+                    "GREEN",
+                    "--status",
+                    "EXECUTED",
+                    "--data",
+                    "PASS",
+                    "--isolated-lane",
+                ]
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            assert list(pool.map(append, ["01-01", "01-02"])) == [0, 0]
+
+        assert {event["sid"] for event in read_isolated_events(tmp_path)} == {
+            "01-01",
+            "01-02",
+        }
 
 
 class TestLogPhaseExecStats:

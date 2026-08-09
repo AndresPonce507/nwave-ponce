@@ -28,6 +28,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from des.application.execution_event_store import append_isolated_event
 from des.domain.tdd_schema import TDDSchemaLoader
 
 
@@ -74,6 +75,14 @@ def _build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="Optional: number of tokens consumed during this step",
+    )
+    parser.add_argument(
+        "--isolated-lane",
+        action="store_true",
+        help=(
+            "Write a conflict-free per-step event for an isolated parallel "
+            "worktree lane instead of mutating execution-log.json."
+        ),
     )
     return parser
 
@@ -135,15 +144,19 @@ def main(argv: list[str] | None = None) -> int:
         entry["tu"] = args.turns_used
         entry["tk"] = args.tokens_used
 
-    # JSON read-modify-write
-    log_data = json.loads(log_path.read_text())
-    if log_data is None:
-        log_data = {}
-    if "events" not in log_data:
-        log_data["events"] = []
-    log_data["events"].append(entry)
-    log_data["schema_version"] = "3.0"
-    log_path.write_text(json.dumps(log_data, indent=2))
+    if args.isolated_lane:
+        event_path = append_isolated_event(project_dir, entry)
+        print(f"isolated_event={event_path}")
+    else:
+        # Legacy serial roadmaps preserve their original single-file audit.
+        log_data = json.loads(log_path.read_text())
+        if log_data is None:
+            log_data = {}
+        if "events" not in log_data:
+            log_data["events"] = []
+        log_data["events"].append(entry)
+        log_data["schema_version"] = "3.0"
+        log_path.write_text(json.dumps(log_data, indent=2))
 
     # Print entry to stdout (human-readable key=value format)
     parts = [

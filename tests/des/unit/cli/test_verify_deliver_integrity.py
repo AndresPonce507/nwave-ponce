@@ -1,5 +1,6 @@
 """Unit tests for verify_deliver_integrity CLI step extraction and log parsing."""
 
+import json
 import sys
 
 from des.cli.verify_deliver_integrity import (
@@ -143,3 +144,47 @@ class TestMainArgvParameter:
         monkeypatch.setattr(sys, "argv", ["prog", "/tmp/nonexistent_nwave_test_dir"])
         result = main()
         assert result == 2
+
+    def test_main_accepts_complete_isolated_lane_evidence(self, tmp_path):
+        """Merged worktree evidence verifies without rewriting one shared log."""
+        from des.application.execution_event_store import append_isolated_event
+        from des.domain.tdd_schema import TDDSchemaLoader
+
+        roadmap = {
+            "roadmap": {
+                "project_id": "parallel-demo",
+                "created_at": "2026-08-09T00:00:00Z",
+                "total_steps": 1,
+                "phases": 1,
+            },
+            "phases": [
+                {
+                    "id": "01",
+                    "name": "Parallel lane",
+                    "steps": [
+                        {
+                            "id": "01-01",
+                            "name": "Ship one outcome",
+                            "criteria": ["The observable outcome is green"],
+                        }
+                    ],
+                }
+            ],
+        }
+        (tmp_path / "roadmap.json").write_text(json.dumps(roadmap))
+        (tmp_path / "execution-log.json").write_text(
+            json.dumps({"schema_version": "3.0", "feature_id": "parallel-demo", "events": []})
+        )
+        for phase in TDDSchemaLoader().load().tdd_phases:
+            append_isolated_event(
+                tmp_path,
+                {
+                    "sid": "01-01",
+                    "p": phase,
+                    "s": "EXECUTED",
+                    "d": "PASS",
+                    "t": "2026-08-09T00:00:00Z",
+                },
+            )
+
+        assert main(argv=[str(tmp_path)]) == 0
