@@ -213,7 +213,7 @@ At the start of execution, create these tasks using TaskCreate and follow them i
    repeat this bounded pass until the DELIVER run is complete or it has reported an
    authorized terminal blocker. A temporarily empty ready queue is a waiting state,
    never permission to end the coordinator turn:
-   1. Every 30 seconds or less, and immediately after a dispatch, worker update, or
+   1. Every 20 seconds or less, and immediately after a dispatch, worker update, or
       gate result, call `status` and `inbox` for the durable run.
    2. Parse and persist every worker update, then call `acknowledge_messages` with its
       returned message IDs. Record a completion, decision, or blocker before using it

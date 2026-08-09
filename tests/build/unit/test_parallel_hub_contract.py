@@ -61,7 +61,7 @@ def test_deliver_surfaces_require_a_persistent_bounded_coordinator_cadence() -> 
         cadence = " ".join(content[cadence_start:].split())
 
         for required in (
-            "30 seconds or less",
+            "20 seconds or less",
             "`status` and `inbox`",
             "acknowledge_messages",
             "renew_lane",
