@@ -20,7 +20,25 @@ function print(value) {
 }
 
 function usage() {
-  process.stderr.write('usage: agent-hub identity | join [repo] | leave [agent-id] [repo] | inbox [agent-id] [repo] | status [repo] | send <agent-id> <message...>\n');
+  process.stderr.write('usage: agent-hub identity | join [repo] | leave [agent-id] [repo] | inbox [--read-only] [agent-id] [repo] | status [repo] | send <agent-id> <message...>\n');
+}
+
+function inboxRequest(args, identity) {
+  const readOnly = args.includes('--read-only');
+  const positional = args.filter((argument) => argument !== '--read-only');
+  if (positional.length > 2) {
+    throw new TypeError('inbox accepts at most an agent id and repository path');
+  }
+  const requestedAgentId = positional[0] || identity.agentId;
+  if (requestedAgentId !== identity.agentId) {
+    throw new TypeError(`local agent ${identity.agentId} cannot access inbox for ${requestedAgentId}`);
+  }
+  return {
+    actorId: identity.agentId,
+    agentId: identity.agentId,
+    repoRoot: positional[1] ? resolve(positional[1]) : null,
+    readOnly,
+  };
 }
 
 async function main() {
@@ -46,13 +64,26 @@ async function main() {
   }
 
   if (command === 'inbox') {
-    const agentId = args[0] || identity.agentId;
-    const repoRoot = args[1] ? resolve(args[1]) : null;
+    const { actorId, agentId, repoRoot, readOnly } = inboxRequest(args, identity);
     const messages = store.inbox({ agentId, repoRoot });
-    await print({ agentId, messages, acknowledged: messages.length });
-    if (messages.length > 0) {
-      store.acknowledgeMessages({ agentId, messageIds: messages.map(({ messageId }) => messageId) });
-    }
+    const messageIds = messages.map(({ messageId }) => messageId);
+    const acknowledgement = readOnly || messageIds.length === 0
+      ? { acknowledged: 0, rejectedMessageIds: [] }
+      : store.acknowledgeMessages({ agentId: actorId, messageIds });
+    const rejectedMessageIds = acknowledgement.rejectedMessageIds || [];
+    const rejectedIds = new Set(rejectedMessageIds);
+    const acknowledgedMessageIds = readOnly
+      ? []
+      : messageIds.filter((messageId) => !rejectedIds.has(messageId));
+    await print({
+      actorId,
+      agentId,
+      readOnly,
+      messages,
+      acknowledged: acknowledgement.acknowledged,
+      acknowledgedMessageIds,
+      rejectedMessageIds,
+    });
     return;
   }
 

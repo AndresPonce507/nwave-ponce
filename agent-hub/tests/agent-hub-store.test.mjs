@@ -66,7 +66,9 @@ function gitFixture() {
   return { root, primary, worktree, baseCommit, previousCommit };
 }
 
-function createLegacyDatabase({ dbPath, primary, worktree }) {
+function createLegacyDatabase({
+  dbPath, primary, worktree, discardedBinding = null, runtimeReleaseBinding = null,
+}) {
   const db = new DatabaseSync(dbPath);
   db.exec(`
     CREATE TABLE agents (
@@ -100,9 +102,9 @@ function createLegacyDatabase({ dbPath, primary, worktree }) {
     ) VALUES (?, ?, 'codex', ?, ?, ?, ?, ?)
   `);
   insertAgent.run('codex-one', primary, 'worker', 'ready', null, 100, '{"checkout":"primary"}');
-  insertAgent.run('codex-one', worktree, 'worker', 'working', 'slice-04', 200, '{"checkout":"linked"}');
-  insertAgent.run('codex-two', worktree, 'coordinator', 'ready', null, 300, '{}');
-  insertAgent.run('codex-three', primary, 'coordinator', 'ready', null, 250, '{}');
+  insertAgent.run('codex-one', join(worktree, '.git'), 'worker', 'working', 'slice-04', 200, '{"checkout":"linked"}');
+  insertAgent.run('codex-two', join(worktree, '.git'), 'coordinator', 'ready', null, 300, '{}');
+  insertAgent.run('codex-three', join(primary, '.git'), 'coordinator', 'ready', null, 250, '{}');
   db.prepare(`
     INSERT INTO messages (sender, recipient, repo_root, kind, body, created_at)
     VALUES ('codex-three', 'codex-one', ?, 'decision', 'primary message', 10)
@@ -110,7 +112,7 @@ function createLegacyDatabase({ dbPath, primary, worktree }) {
   db.prepare(`
     INSERT INTO messages (sender, recipient, repo_root, kind, body, created_at)
     VALUES ('codex-two', 'codex-one', ?, 'decision', 'linked message', 11)
-  `).run(worktree);
+  `).run(join(worktree, '.git'));
   const insertLease = db.prepare(`
     INSERT INTO leases (
       lane_id, repo_root, task_id, owner_id, lane_type, worktree, branch,
@@ -119,12 +121,22 @@ function createLegacyDatabase({ dbPath, primary, worktree }) {
     ) VALUES (?, ?, ?, ?, 'work', ?, ?, 'abcdef1', '["src/a.ts"]', '[]', '[]', 0, '[]', 'active', ?, ?)
   `);
   insertLease.run('legacy-primary', primary, 'primary-task', 'codex-three', primary, 'main', 10, 9_999_999_999_999);
-  insertLease.run('legacy-linked', worktree, 'linked-task', 'codex-one', worktree, 'slice-04', 11, 9_999_999_999_999);
+  insertLease.run('legacy-linked', join(worktree, '.git'), 'linked-task', 'codex-one', worktree, 'slice-04', 11, 9_999_999_999_999);
+  if (discardedBinding) {
+    insertAgent.run('codex-one', discardedBinding, 'worker', 'working', 'orphaned-task', 150, '{"checkout":"discarded"}');
+    insertLease.run(
+      'orphaned-lease', discardedBinding, 'orphaned-task', 'codex-one', discardedBinding,
+      'orphaned', 12, 9_999_999_999_999,
+    );
+  }
+  if (runtimeReleaseBinding) {
+    insertAgent.run('codex-runtime', runtimeReleaseBinding, 'worker', 'ready', null, 175, '{"runtime":"release"}');
+  }
   db.prepare(`
     INSERT INTO events (repo_root, event_type, actor, payload_json, created_at)
     VALUES (?, 'legacy-primary', 'codex-three', '{}', 10),
            (?, 'legacy-linked', 'codex-one', '{}', 11)
-  `).run(primary, worktree);
+  `).run(primary, join(worktree, '.git'));
   db.exec(`
     CREATE UNIQUE INDEX agents_one_coordinator
       ON agents (repo_root) WHERE role = 'coordinator';
@@ -185,14 +197,14 @@ test('real and symlinked repository paths share one workspace', () => {
   assert.equal(second.role, 'worker');
 });
 
-test('legacy checkout workspace keys migrate transactionally to one Git common-dir workspace', () => {
+test('legacy checkout and .git workspace keys migrate transactionally to one primary workspace', () => {
   const { root, primary, worktree } = gitFixture();
   const dbPath = join(root, 'legacy-hub.sqlite3');
   createLegacyDatabase({ dbPath, primary, worktree });
 
   const store = new AgentHubStore({ dbPath, clock: () => 1_000 });
-  const status = store.status({ repoRoot: primary });
-  const canonicalRoot = realpathSync(join(primary, '.git'));
+  const status = store.status({ repoRoot: join(primary, '.git') });
+  const canonicalRoot = realpathSync(primary);
   assert.equal(status.repoRoot, canonicalRoot);
   assert.equal(status.agents.length, 3);
   assert.deepEqual(
@@ -225,6 +237,125 @@ test('legacy checkout workspace keys migrate transactionally to one Git common-d
     1,
   );
   migrated.close();
+});
+
+test('worktree and .git inputs share one store key on every read and write', () => {
+  const { primary, worktree } = gitFixture();
+  const { store } = fixture();
+  const canonicalRoot = realpathSync(primary);
+
+  const coordinator = store.joinWorkspace({
+    agentId: 'codex-one', kind: 'codex', repoRoot: join(primary, '.git'), role: 'auto',
+  });
+  const worker = store.joinWorkspace({
+    agentId: 'codex-two', kind: 'codex', repoRoot: join(worktree, '.git'), role: 'auto',
+  });
+  assert.equal(coordinator.repoRoot, canonicalRoot);
+  assert.equal(worker.repoRoot, canonicalRoot);
+  assert.equal(worker.role, 'worker');
+
+  store.touchAgent({ agentId: 'codex-two', repoRoot: worktree });
+  store.sendMessage({
+    from: 'codex-one', to: 'codex-two', repoRoot: worktree, body: 'One shared workspace.',
+  });
+  assert.equal(store.status({ repoRoot: join(primary, '.git') }).agents.length, 2);
+  assert.deepEqual(
+    store.inbox({ agentId: 'codex-two', repoRoot: primary }).map(({ body }) => body),
+    ['One shared workspace.'],
+  );
+});
+
+test('legacy migration expires active leases owned by discarded global agent bindings', () => {
+  const { root, primary, worktree } = gitFixture();
+  const discardedBinding = join(root, 'discarded-workspace');
+  const dbPath = join(root, 'legacy-orphaned-lease.sqlite3');
+  createLegacyDatabase({ dbPath, primary, worktree, discardedBinding });
+
+  const store = new AgentHubStore({ dbPath, clock: () => 1_000 });
+  const migrated = new DatabaseSync(dbPath);
+  const orphanedLease = migrated.prepare(`
+    SELECT repo_root, status, completed_at FROM leases WHERE lane_id = 'orphaned-lease'
+  `).get();
+  assert.deepEqual({ ...orphanedLease }, {
+    repo_root: discardedBinding,
+    status: 'expired',
+    completed_at: 1_000,
+  });
+  const expiryEvent = migrated.prepare(`
+    SELECT repo_root, event_type, actor, task_id, payload_json, created_at
+    FROM events WHERE event_type = 'agent-binding-lease-expired'
+  `).get();
+  assert.deepEqual({ ...expiryEvent }, {
+    repo_root: discardedBinding,
+    event_type: 'agent-binding-lease-expired',
+    actor: 'agent-hub',
+    task_id: 'orphaned-task',
+    payload_json: JSON.stringify({
+      laneId: 'orphaned-lease',
+      ownerId: 'codex-one',
+      reason: 'discarded-agent-binding',
+      retainedRepoRoot: realpathSync(primary),
+    }),
+    created_at: 1_000,
+  });
+  migrated.close();
+  assert.equal(store.status({ repoRoot: discardedBinding }).leases.length, 0);
+  store.close();
+});
+
+test('legacy migration removes agent bindings to an installed Agent Hub release workspace', () => {
+  const { root, primary, worktree } = gitFixture();
+  const runtimeReleaseBinding = join(root, '.nwave', 'agent-hub', 'releases', 'a1b2c3d4');
+  const dbPath = join(root, 'legacy-runtime-release.sqlite3');
+  createLegacyDatabase({ dbPath, primary, worktree, runtimeReleaseBinding });
+
+  const store = new AgentHubStore({ dbPath, clock: () => 1_000, runtimeHome: root });
+  assert.equal(store.status({ repoRoot: runtimeReleaseBinding }).agents.length, 0);
+  store.close();
+
+  const migrated = new DatabaseSync(dbPath);
+  assert.equal(
+    migrated.prepare('SELECT COUNT(*) AS count FROM agents WHERE repo_root = ?').get(runtimeReleaseBinding).count,
+    0,
+  );
+  migrated.close();
+});
+
+test('one agent has one global binding and retains unread mail after an atomic rebind', () => {
+  const { store } = fixture();
+  store.joinWorkspace({ agentId: 'codex-rebind', kind: 'codex', repoRoot: '/workspace/one', role: 'auto' });
+  store.joinWorkspace({ agentId: 'codex-sender', kind: 'codex', repoRoot: '/workspace/one', role: 'auto' });
+  store.sendMessage({
+    from: 'codex-sender', to: 'codex-rebind', repoRoot: '/workspace/one', body: 'Read me after rebinding.',
+  });
+
+  const rebound = store.joinWorkspace({
+    agentId: 'codex-rebind', kind: 'codex', repoRoot: '/workspace/two', role: 'auto',
+  });
+  assert.equal(rebound.repoRoot, '/workspace/two');
+  assert.equal(store.status({ repoRoot: '/workspace/one' }).agents.some(({ agentId }) => agentId === 'codex-rebind'), false);
+  assert.equal(store.status({ repoRoot: '/workspace/two' }).agents.filter(({ agentId }) => agentId === 'codex-rebind').length, 1);
+  assert.throws(
+    () => store.touchAgent({ agentId: 'codex-rebind', repoRoot: '/workspace/one' }),
+    /has not joined/,
+  );
+  assert.deepEqual(
+    store.inbox({ agentId: 'codex-rebind', repoRoot: '/workspace/two' }).map(({ body }) => body),
+    ['Read me after rebinding.'],
+  );
+  const message = store.inbox({ agentId: 'codex-rebind' })[0];
+  store.acknowledgeMessages({ agentId: 'codex-rebind', messageIds: [message.messageId] });
+  const acknowledgementEvent = store.db.prepare(`
+    SELECT repo_root, actor, payload_json FROM events
+    WHERE event_type = 'message-acknowledged' ORDER BY event_id DESC LIMIT 1
+  `).get();
+  assert.deepEqual({ ...acknowledgementEvent }, {
+    repo_root: '/workspace/one',
+    actor: 'codex-rebind',
+    payload_json: JSON.stringify({
+      actor: 'codex-rebind', messageId: message.messageId, timestamp: Date.parse('2026-08-09T12:00:00Z'),
+    }),
+  });
 });
 
 test('workers cannot self-schedule around the live coordinator', () => {
@@ -274,6 +405,48 @@ test('messages remain durable until the recipient explicitly acknowledges them',
   assert.equal(store.inbox({ agentId: 'codex-two' }).length, 1);
   store.acknowledgeMessages({ agentId: 'codex-two', messageIds: [sent.messageId] });
   assert.equal(store.inbox({ agentId: 'codex-two' }).length, 0);
+});
+
+test('acknowledgements authenticate the recipient, report rejected ids, and leave durable evidence', () => {
+  const { store, tick } = fixture();
+  joinAgent(store, 'codex-one');
+  joinAgent(store, 'codex-two');
+  joinAgent(store, 'codex-three');
+  const addressedToTwo = store.sendMessage({
+    from: 'codex-one', to: 'codex-two', repoRoot: '/repo', body: 'For terminal two.', taskId: 'slice-02',
+  });
+  const addressedToThree = store.sendMessage({
+    from: 'codex-one', to: 'codex-three', repoRoot: '/repo', body: 'For terminal three.', taskId: 'slice-03',
+  });
+  tick(1_000);
+
+  const acknowledgement = store.acknowledgeMessages({
+    agentId: 'codex-two',
+    messageIds: [addressedToTwo.messageId, addressedToThree.messageId, 999_999],
+  });
+
+  assert.deepEqual(acknowledgement, {
+    acknowledged: 1,
+    rejectedMessageIds: [addressedToThree.messageId, 999_999],
+  });
+  assert.equal(store.inbox({ agentId: 'codex-two' }).length, 0);
+  assert.equal(store.inbox({ agentId: 'codex-three' }).length, 1);
+  assert.equal(
+    store.status({ repoRoot: '/repo' }).agents.find(({ agentId }) => agentId === 'codex-two').lastSeenAt,
+    Date.parse('2026-08-09T12:00:01Z'),
+  );
+  const acknowledgementEvents = store.db.prepare(`
+    SELECT actor, task_id, payload_json, created_at FROM events
+    WHERE event_type = 'message-acknowledged' ORDER BY event_id
+  `).all().map((row) => ({ ...row }));
+  assert.deepEqual(acknowledgementEvents, [{
+    actor: 'codex-two',
+    task_id: 'slice-02',
+    payload_json: JSON.stringify({
+      actor: 'codex-two', messageId: addressedToTwo.messageId, timestamp: Date.parse('2026-08-09T12:00:01Z'),
+    }),
+    created_at: Date.parse('2026-08-09T12:00:01Z'),
+  }]);
 });
 
 test('disjoint lanes run together while path, flow, artifact, and worktree overlap fail closed', () => {

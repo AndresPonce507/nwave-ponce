@@ -55,6 +55,23 @@ def test_preserves_user_customized_gitignore(tmp_path: Path) -> None:
     assert gitignore.read_text(encoding="utf-8") == user_content
 
 
+def test_merges_managed_gitignore_without_dropping_user_negations(
+    tmp_path: Path,
+) -> None:
+    """Managed files retain user-negated nWave configuration entries."""
+    nwave_dir = tmp_path / ".nwave"
+    nwave_dir.mkdir()
+    gitignore = nwave_dir / ".gitignore"
+    user_content = (
+        f"{_MARKER}\n*\n!.gitignore\n!config.yaml\n!des-config.json\n!keep-me\n"
+    )
+    gitignore.write_text(user_content, encoding="utf-8")
+
+    ensure_nwave_gitignore(nwave_dir)
+
+    assert gitignore.read_text(encoding="utf-8") == user_content
+
+
 def test_walks_up_from_descendant_path(tmp_path: Path) -> None:
     nwave_dir = tmp_path / ".nwave"
     deep = nwave_dir / "des" / "logs"

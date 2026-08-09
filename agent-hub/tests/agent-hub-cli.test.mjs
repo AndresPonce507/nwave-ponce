@@ -16,7 +16,17 @@ function run(args, env) {
   }));
 }
 
-test('CLI wake fallback reads and acknowledges durable mail for an explicit terminal identity', () => {
+function terminalIdentity({ dbPath, agentId, repoRoot }) {
+  return {
+    AGENT_HUB_DB_PATH: dbPath,
+    AGENT_HUB_AGENT_ID: agentId,
+    AGENT_HUB_KIND: 'codex',
+    AGENT_HUB_REPO_ROOT: repoRoot,
+    AGENT_HUB_TTY: `/dev/${agentId}`,
+  };
+}
+
+test('CLI inbox acknowledges only durable mail addressed to its explicit terminal identity', () => {
   const root = mkdtempSync(join(tmpdir(), 'agent-hub-cli-'));
   const dbPath = join(root, 'hub.sqlite3');
   const repoRoot = join(root, 'repo');
@@ -26,13 +36,79 @@ test('CLI wake fallback reads and acknowledges durable mail for an explicit term
   store.sendMessage({ from: 'coordinator', to: 'worker', repoRoot, kind: 'decision', body: 'Use the ranked-list seam.' });
   store.close();
 
-  const first = run(['inbox', 'worker', repoRoot], { AGENT_HUB_DB_PATH: dbPath });
+  const env = terminalIdentity({ dbPath, agentId: 'worker', repoRoot });
+  const first = run(['inbox', 'worker', repoRoot], env);
   assert.equal(first.messages.length, 1);
   assert.equal(first.messages[0].body, 'Use the ranked-list seam.');
   assert.equal(first.acknowledged, 1);
+  assert.deepEqual(first.acknowledgedMessageIds, [first.messages[0].messageId]);
+  assert.deepEqual(first.rejectedMessageIds, []);
 
-  const second = run(['inbox', 'worker', repoRoot], { AGENT_HUB_DB_PATH: dbPath });
+  const second = run(['inbox', 'worker', repoRoot], env);
   assert.deepEqual(second.messages, []);
+});
+
+test('CLI inbox rejects attempts to read or acknowledge another recipient mail', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agent-hub-cli-read-only-'));
+  const dbPath = join(root, 'hub.sqlite3');
+  const repoRoot = join(root, 'repo');
+  const store = new AgentHubStore({ dbPath });
+  store.joinWorkspace({ agentId: 'coordinator', kind: 'codex', repoRoot, role: 'coordinator' });
+  store.joinWorkspace({ agentId: 'worker', kind: 'codex', repoRoot, role: 'worker' });
+  store.joinWorkspace({ agentId: 'observer', kind: 'codex', repoRoot, role: 'worker' });
+  const sent = store.sendMessage({
+    from: 'coordinator', to: 'worker', repoRoot, kind: 'decision', body: 'Only worker may ack this.',
+  });
+  store.close();
+
+  const observerEnv = terminalIdentity({ dbPath, agentId: 'observer', repoRoot });
+  for (const args of [
+    ['inbox', 'worker', repoRoot],
+    ['inbox', '--read-only', 'worker', repoRoot],
+  ]) {
+    assert.throws(
+      () => run(args, observerEnv),
+      /local agent observer cannot access inbox for worker/,
+    );
+  }
+
+  const verificationStore = new AgentHubStore({ dbPath });
+  assert.deepEqual(
+    verificationStore.inbox({ agentId: 'worker' }).map(({ messageId }) => messageId),
+    [sent.messageId],
+  );
+  verificationStore.close();
+});
+
+test('CLI inbox reads local mail regardless of an explicit foreign repository path', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agent-hub-cli-foreign-root-'));
+  const dbPath = join(root, 'hub.sqlite3');
+  const repoRoot = join(root, 'repo');
+  const foreignRepoRoot = join(root, 'foreign-repo');
+  const store = new AgentHubStore({ dbPath });
+  store.joinWorkspace({ agentId: 'coordinator', kind: 'codex', repoRoot, role: 'coordinator' });
+  store.joinWorkspace({ agentId: 'worker', kind: 'codex', repoRoot, role: 'worker' });
+  const sent = store.sendMessage({
+    from: 'coordinator', to: 'worker', repoRoot, kind: 'decision', body: 'This remains in worker mailbox across a rebind.',
+  });
+  store.close();
+
+  const result = run(
+    ['inbox', '--read-only', 'worker', foreignRepoRoot],
+    terminalIdentity({ dbPath, agentId: 'worker', repoRoot }),
+  );
+
+  assert.deepEqual(result.messages.map(({ messageId }) => messageId), [sent.messageId]);
+  assert.equal(result.acknowledged, 0);
+  assert.deepEqual(result.acknowledgedMessageIds, []);
+  assert.deepEqual(result.rejectedMessageIds, []);
+
+  const verificationStore = new AgentHubStore({ dbPath });
+  assert.deepEqual(
+    verificationStore.inbox({ agentId: 'worker' }).map(({ messageId }) => messageId),
+    [sent.messageId],
+  );
+  verificationStore.close();
 });
 
 test('CLI identity remains unique and deterministic when the terminal supplies an id', () => {

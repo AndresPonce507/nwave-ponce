@@ -292,7 +292,7 @@ class DESConfig:
         self._config_path.parent.mkdir(parents=True, exist_ok=True)
         ensure_nwave_gitignore(self._config_path.parent)
         self._config_path.write_text(
-            json.dumps(current_data, indent=2), encoding="utf-8"
+            f"{json.dumps(current_data, indent=2)}\n", encoding="utf-8"
         )
 
     # --- Pending update flag I/O (deferred self-update) ---

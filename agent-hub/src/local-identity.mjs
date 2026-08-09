@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { basename } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 
 import { canonicalWorkspaceRoot } from './workspace-root.mjs';
 
@@ -47,6 +49,23 @@ function discoverRepoRoot(cwd, explicitRoot) {
   return canonicalWorkspaceRoot(explicitRoot || cwd);
 }
 
+function explicitProcessId(value) {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 1 ? parsed : null;
+}
+
+function canonicalPath(value) {
+  const resolved = resolve(value);
+  return existsSync(resolved) ? realpathSync(resolved) : resolved;
+}
+
+export function isAgentHubRuntimeRelease(repoRoot, { home = homedir() } = {}) {
+  const releases = canonicalPath(join(home, '.nwave', 'agent-hub', 'releases'));
+  const candidate = canonicalPath(repoRoot);
+  const contained = relative(releases, candidate);
+  return contained !== '' && !contained.startsWith('..') && !isAbsolute(contained);
+}
+
 export function detectLocalIdentity({
   env = process.env,
   cwd = process.cwd(),
@@ -56,7 +75,7 @@ export function detectLocalIdentity({
   const ancestor = fullyExplicit ? null : findAgentAncestor(parentPid);
   const kind = env.AGENT_HUB_KIND || ancestor?.kind || 'agent';
   const tty = cleanTty(env.AGENT_HUB_TTY) || ancestor?.tty || null;
-  const processId = ancestor?.processId ?? null;
+  const processId = explicitProcessId(env.AGENT_HUB_PROCESS_ID) ?? ancestor?.processId ?? null;
   const suffix = tty ? basename(tty) : String(processId ?? process.pid);
   const agentId = env.AGENT_HUB_AGENT_ID || `${safeIdPart(kind)}-${safeIdPart(suffix)}`;
   const repoRoot = discoverRepoRoot(cwd, env.AGENT_HUB_REPO_ROOT);
@@ -65,6 +84,7 @@ export function detectLocalIdentity({
     agentId,
     kind,
     repoRoot,
+    autoRegister: !isAgentHubRuntimeRelease(repoRoot, { home: env.HOME || homedir() }),
     terminal: {
       tty,
       app: terminalApp,

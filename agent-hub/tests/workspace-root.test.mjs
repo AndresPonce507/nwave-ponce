@@ -24,6 +24,8 @@ test('linked Git worktrees share one coordination workspace', () => {
   git(main, 'worktree', 'add', '-b', 'lane', linked);
 
   assert.equal(canonicalWorkspaceRoot(main), canonicalWorkspaceRoot(linked));
+  assert.equal(canonicalWorkspaceRoot(main), canonicalWorkspaceRoot(join(main, '.git')));
+  assert.equal(canonicalWorkspaceRoot(main), canonicalWorkspaceRoot(join(linked, '.git')));
   assert.equal(canonicalWorkspaceRoot(join(linked, 'README.md', '..')), canonicalWorkspaceRoot(main));
 });
 

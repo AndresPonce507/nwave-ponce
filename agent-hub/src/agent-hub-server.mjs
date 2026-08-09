@@ -40,6 +40,11 @@ function registerTools(server, store, { identity = null, wake = async () => ({ s
     if (!resolved) throw new TypeError('repo root is required when no local identity is available');
     return resolved;
   };
+  const readRepoRoot = (value) => {
+    const resolved = value ?? identity?.repoRoot;
+    if (!resolved) throw new TypeError('repo root is required when no local identity is available');
+    return canonicalWorkspaceRoot(resolved);
+  };
   const joinRepoRoot = (value) => identity && value !== undefined
     ? canonicalWorkspaceRoot(value)
     : repoRoot(value);
@@ -117,6 +122,7 @@ function registerTools(server, store, { identity = null, wake = async () => ({ s
         // Initial transports may not have completed their automatic join.
       }
       identity.repoRoot = joined.repoRoot;
+      identity.autoRegister = true;
     }
     return joined;
   });
@@ -176,7 +182,7 @@ function registerTools(server, store, { identity = null, wake = async () => ({ s
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, ({ agent_id, repo_root, limit }) => ({
-    messages: store.inbox({ agentId: agentId(agent_id), repoRoot: repo_root ? repoRoot(repo_root) : identity?.repoRoot ?? null, limit }),
+    messages: store.inbox({ agentId: agentId(agent_id), repoRoot: repo_root ? readRepoRoot(repo_root) : identity?.repoRoot ?? null, limit }),
   }));
 
   add('wait_for_messages', {
@@ -193,7 +199,7 @@ function registerTools(server, store, { identity = null, wake = async () => ({ s
     do {
       const messages = store.inbox({
         agentId: agentId(agent_id),
-        repoRoot: repo_root ? repoRoot(repo_root) : identity?.repoRoot ?? null,
+        repoRoot: repo_root ? readRepoRoot(repo_root) : identity?.repoRoot ?? null,
       });
       if (messages.length > 0) return { messages };
       if (Date.now() >= deadline) break;
@@ -312,7 +318,7 @@ function registerTools(server, store, { identity = null, wake = async () => ({ s
     description: 'Lists agents, roles, heartbeats, active leases, worktrees, and declared boundaries for one repository.',
     inputSchema: { repo_root: z.string().optional() },
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, ({ repo_root }) => store.status({ repoRoot: repoRoot(repo_root) }));
+  }, ({ repo_root }) => store.status({ repoRoot: readRepoRoot(repo_root) }));
 }
 
 export function createAgentHubMcpServer({ store, identity = null, wake } = {}) {

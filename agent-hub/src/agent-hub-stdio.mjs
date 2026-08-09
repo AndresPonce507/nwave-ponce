@@ -11,14 +11,16 @@ import { wakeTerminalAgent } from './terminal-wake.mjs';
 const identity = detectLocalIdentity();
 const dbPath = process.env.AGENT_HUB_DB_PATH || join(homedir(), '.agent-hub', 'hub.sqlite3');
 const store = new AgentHubStore({ dbPath });
-store.joinWorkspace({
-  agentId: identity.agentId,
-  kind: identity.kind,
-  repoRoot: identity.repoRoot,
-  role: 'auto',
-  terminal: identity.terminal,
-  metadata: { transport: 'stdio' },
-});
+if (identity.autoRegister) {
+  store.joinWorkspace({
+    agentId: identity.agentId,
+    kind: identity.kind,
+    repoRoot: identity.repoRoot,
+    role: 'auto',
+    terminal: identity.terminal,
+    metadata: { transport: 'stdio' },
+  });
+}
 
 const server = createAgentHubMcpServer({
   store,
@@ -43,21 +45,43 @@ async function notifyPromotion(promotedCoordinator) {
   });
 }
 
+const requestedHeartbeatInterval = Number(process.env.AGENT_HUB_HEARTBEAT_MS);
+const heartbeatInterval = Number.isFinite(requestedHeartbeatInterval) && requestedHeartbeatInterval >= 10
+  ? requestedHeartbeatInterval
+  : 30_000;
 const heartbeatTimer = setInterval(() => {
+  if (!identity.autoRegister) return;
   try {
-    const touched = store.touchAgent({ agentId: identity.agentId, repoRoot: identity.repoRoot });
+    const root = identity.repoRoot;
+    const touched = store.touchAgent({ agentId: identity.agentId, repoRoot: root });
+    for (const lane of store.status({ repoRoot: root }).leases) {
+      if (lane.ownerId === identity.agentId) {
+        store.renewLane({ requesterId: identity.agentId, laneId: lane.laneId });
+      }
+    }
     void notifyPromotion(touched.promotedCoordinator);
   } catch (error) {
     process.stderr.write(`agent-hub heartbeat: ${error instanceof Error ? error.message : String(error)}\n`);
   }
-}, 30_000);
+}, heartbeatInterval);
 heartbeatTimer.unref();
 
 let closing = false;
 let storeOpen = true;
 let markedOffline = false;
+let retainingPresence = false;
+function terminalParentIsAlive() {
+  const parent = identity.terminal.processId;
+  if (!Number.isSafeInteger(parent) || parent <= 1) return false;
+  try {
+    process.kill(parent, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 function markOffline() {
-  if (markedOffline || !storeOpen) return null;
+  if (markedOffline || !storeOpen || !identity.autoRegister) return null;
   try {
     const departure = store.leaveWorkspace({ agentId: identity.agentId, repoRoot: identity.repoRoot });
     markedOffline = true;
@@ -67,12 +91,13 @@ function markOffline() {
     return null;
   }
 }
-async function close() {
+async function close({ retainPresence = false } = {}) {
   if (closing) return;
   closing = true;
   clearInterval(heartbeatTimer);
   await server.close();
-  const departure = markOffline();
+  retainingPresence = retainPresence && terminalParentIsAlive();
+  const departure = retainingPresence ? null : markOffline();
   await notifyPromotion(departure?.promotedCoordinator);
   store.close();
   storeOpen = false;
@@ -80,9 +105,11 @@ async function close() {
 
 process.on('SIGINT', () => void close().finally(() => process.exit(0)));
 process.on('SIGTERM', () => void close().finally(() => process.exit(0)));
-process.stdin.once('end', () => void close().finally(() => process.exit(0)));
-process.stdin.once('close', () => void close().finally(() => process.exit(0)));
-process.once('exit', markOffline);
+process.stdin.once('end', () => void close({ retainPresence: true }).finally(() => process.exit(0)));
+process.stdin.once('close', () => void close({ retainPresence: true }).finally(() => process.exit(0)));
+process.once('exit', () => {
+  if (!retainingPresence) markOffline();
+});
 process.on('uncaughtException', (error) => {
   process.stderr.write(`agent-hub: ${error instanceof Error ? error.stack : String(error)}\n`);
   void close().finally(() => process.exit(1));

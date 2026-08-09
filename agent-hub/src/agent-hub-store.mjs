@@ -4,6 +4,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, realpathSync, rmdirSync, s
 import { basename, dirname, isAbsolute, posix, relative, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+import { isAgentHubRuntimeRelease } from './local-identity.mjs';
 import { canonicalWorkspaceRoot } from './workspace-root.mjs';
 
 const DEFAULT_LEASE_SECONDS = 15 * 60;
@@ -115,7 +116,7 @@ function validateWorktreeContract({ worktree, repoRoot, branch, baseCommit }) {
   if (actualHead !== declaredBase) throw new TypeError(`worktree HEAD ${actualHead} does not equal baseCommit ${declaredBase}`);
   if (git('status', '--porcelain') !== '') throw new TypeError(`worktree must be clean before leasing: ${worktree}`);
   const worktreeList = execFileSync('/usr/bin/git', [
-    '--git-dir', repoRoot, 'worktree', 'list', '--porcelain',
+    '-C', repoRoot, 'worktree', 'list', '--porcelain',
   ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   const primary = worktreeList.match(/^worktree (.+)$/m)?.[1];
   if (primary && worktreesEqual(worktree, primary)) {
@@ -286,12 +287,13 @@ function rerunCompletionTests(evidence, lane) {
 }
 
 export class AgentHubStore {
-  constructor({ dbPath, clock = () => Date.now() }) {
+  constructor({ dbPath, clock = () => Date.now(), runtimeHome = undefined }) {
     if (typeof dbPath !== 'string' || dbPath.trim() === '') {
       throw new TypeError('dbPath is required');
     }
     mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
     this.clock = clock;
+    this.runtimeHome = runtimeHome;
     const releaseInitializationLock = acquireInitializationLock(`${dbPath}.init-lock`);
     try {
       this.db = new DatabaseSync(dbPath);
@@ -318,7 +320,7 @@ export class AgentHubStore {
         current_task TEXT,
         last_seen_at INTEGER NOT NULL,
         metadata_json TEXT NOT NULL DEFAULT '{}',
-        PRIMARY KEY (agent_id, repo_root)
+        PRIMARY KEY (agent_id)
       );
 
       CREATE TABLE IF NOT EXISTS messages (
@@ -389,16 +391,33 @@ export class AgentHubStore {
         UNION SELECT repo_root FROM events
       `).all().map(({ repo_root: root }) => root);
       const rootMap = new Map(storedRoots.map((root) => [root, canonicalRepoRoot(root)]));
+      const agentPrimaryKey = this.db.prepare('PRAGMA table_info(agents)').all()
+        .filter(({ pk }) => Number(pk) > 0)
+        .sort((left, right) => Number(left.pk) - Number(right.pk))
+        .map(({ name }) => name);
+      const requiresGlobalAgentKey = agentPrimaryKey.length !== 1 || agentPrimaryKey[0] !== 'agent_id';
+      const rootsChanged = [...rootMap].some(([legacyRoot, canonicalRoot]) => legacyRoot !== canonicalRoot);
 
-      // An older database can have one coordinator under each checkout path. Drop the
-      // partial index before coalescing those paths, then deterministically elect one.
+      // An older database can bind one terminal identity to multiple checkout paths.
+      // Coalescing is transactional: readers never observe a partly-migrated root
+      // family, and the most-recent agent binding wins deterministically.
       this.db.exec('DROP INDEX IF EXISTS agents_one_coordinator;');
 
-      const agents = this.db.prepare('SELECT * FROM agents').all();
+      const storedAgents = this.db.prepare('SELECT * FROM agents').all();
+      const isRuntimeRelease = (root) => (this.runtimeHome === undefined
+        ? isAgentHubRuntimeRelease(root)
+        : isAgentHubRuntimeRelease(root, { home: this.runtimeHome }));
+      const runtimeReleaseBindings = new Map();
+      const agents = storedAgents.filter((row) => {
+        const canonicalRoot = rootMap.get(row.repo_root) ?? row.repo_root;
+        if (!isRuntimeRelease(row.repo_root) && !isRuntimeRelease(canonicalRoot)) return true;
+        runtimeReleaseBindings.set(`${row.agent_id}\0${canonicalRoot}`, canonicalRoot);
+        return false;
+      });
       const mergedAgents = new Map();
       for (const row of agents) {
         const migrated = { ...row, repo_root: rootMap.get(row.repo_root) ?? row.repo_root };
-        const key = `${migrated.repo_root}\0${migrated.agent_id}`;
+        const key = migrated.agent_id;
         const current = mergedAgents.get(key);
         if (
           !current
@@ -413,27 +432,90 @@ export class AgentHubStore {
         }
       }
 
-      this.db.exec('DELETE FROM agents;');
-      const insertAgent = this.db.prepare(`
-        INSERT INTO agents (
-          agent_id, repo_root, kind, role, terminal_tty, terminal_app,
-          process_id, status, current_task, last_seen_at, metadata_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `);
-      for (const row of mergedAgents.values()) {
-        insertAgent.run(
-          row.agent_id,
-          row.repo_root,
-          row.kind,
-          row.role,
-          row.terminal_tty,
-          row.terminal_app,
-          row.process_id,
-          row.status,
-          row.current_task,
-          row.last_seen_at,
-          row.metadata_json,
-        );
+      const discardedBindings = new Map();
+      for (const row of agents) {
+        const discardedRoot = rootMap.get(row.repo_root) ?? row.repo_root;
+        const retained = mergedAgents.get(row.agent_id);
+        if (retained && retained.repo_root !== discardedRoot) {
+          discardedBindings.set(`${row.agent_id}\0${discardedRoot}`, {
+            reason: 'discarded-agent-binding',
+            retainedRepoRoot: retained.repo_root,
+          });
+        }
+      }
+      for (const [bindingKey, runtimeRoot] of runtimeReleaseBindings) {
+        const [agentId] = bindingKey.split('\0', 1);
+        discardedBindings.set(bindingKey, {
+          reason: 'runtime-release-binding',
+          retainedRepoRoot: mergedAgents.get(agentId)?.repo_root ?? null,
+        });
+      }
+      if (discardedBindings.size > 0) {
+        const migratedAt = this.clock();
+        const activeLeases = this.db.prepare(`
+          SELECT lane_id, repo_root, task_id, owner_id FROM leases WHERE status = 'active'
+        `).all();
+        const expireLease = this.db.prepare(`
+          UPDATE leases SET status = 'expired', completed_at = ?
+          WHERE lane_id = ? AND status = 'active'
+        `);
+        for (const lease of activeLeases) {
+          const leaseRoot = rootMap.get(lease.repo_root) ?? lease.repo_root;
+          const discardedBinding = discardedBindings.get(`${lease.owner_id}\0${leaseRoot}`);
+          if (!discardedBinding) continue;
+          if (expireLease.run(migratedAt, lease.lane_id).changes !== 1) continue;
+          this.#event(leaseRoot, 'agent-binding-lease-expired', 'agent-hub', lease.task_id, {
+            laneId: lease.lane_id,
+            ownerId: lease.owner_id,
+            reason: discardedBinding.reason,
+            retainedRepoRoot: discardedBinding.retainedRepoRoot,
+          }, migratedAt);
+        }
+      }
+
+      if (
+        requiresGlobalAgentKey
+        || rootsChanged
+        || runtimeReleaseBindings.size > 0
+        || mergedAgents.size !== agents.length
+      ) {
+        this.db.exec(`
+          CREATE TABLE agents_replacement (
+            agent_id TEXT NOT NULL PRIMARY KEY,
+            repo_root TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            role TEXT NOT NULL CHECK (role IN ('coordinator', 'worker', 'reviewer')),
+            terminal_tty TEXT,
+            terminal_app TEXT,
+            process_id INTEGER,
+            status TEXT NOT NULL DEFAULT 'ready',
+            current_task TEXT,
+            last_seen_at INTEGER NOT NULL,
+            metadata_json TEXT NOT NULL DEFAULT '{}'
+          );
+        `);
+        const insertAgent = this.db.prepare(`
+          INSERT INTO agents_replacement (
+            agent_id, repo_root, kind, role, terminal_tty, terminal_app,
+            process_id, status, current_task, last_seen_at, metadata_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+        for (const row of mergedAgents.values()) {
+          insertAgent.run(
+            row.agent_id,
+            row.repo_root,
+            row.kind,
+            row.role,
+            row.terminal_tty,
+            row.terminal_app,
+            row.process_id,
+            row.status,
+            row.current_task,
+            row.last_seen_at,
+            row.metadata_json,
+          );
+        }
+        this.db.exec('DROP TABLE agents; ALTER TABLE agents_replacement RENAME TO agents;');
       }
 
       for (const [legacyRoot, canonicalRoot] of rootMap) {
@@ -476,6 +558,19 @@ export class AgentHubStore {
     const now = this.clock();
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      const existingBinding = this.db.prepare('SELECT * FROM agents WHERE agent_id = ?').get(id);
+      const previousRoot = existingBinding?.repo_root ?? null;
+      if (previousRoot && previousRoot !== root) {
+        this.#expireLeases(previousRoot, now);
+        const activeLane = this.db.prepare(`
+          SELECT lane_id FROM leases
+          WHERE repo_root = ? AND owner_id = ? AND status = 'active' AND expires_at > ?
+          LIMIT 1
+        `).get(previousRoot, id, now);
+        if (activeLane) {
+          throw new CoordinationConflict(`agent ${id} cannot rebind with active lane ${activeLane.lane_id}`);
+        }
+      }
       const coordinator = this.db.prepare(`
         SELECT agent_id FROM agents
         WHERE repo_root = ? AND role = 'coordinator' AND last_seen_at > ? AND agent_id <> ?
@@ -498,7 +593,8 @@ export class AgentHubStore {
           agent_id, repo_root, kind, role, terminal_tty, terminal_app,
           process_id, status, current_task, last_seen_at, metadata_json
         ) VALUES (?, ?, ?, ?, ?, ?, ?, 'ready', NULL, ?, ?)
-        ON CONFLICT(agent_id, repo_root) DO UPDATE SET
+        ON CONFLICT(agent_id) DO UPDATE SET
+          repo_root = excluded.repo_root,
           kind = excluded.kind,
           role = excluded.role,
           terminal_tty = excluded.terminal_tty,
@@ -520,6 +616,10 @@ export class AgentHubStore {
         json(metadata),
       );
 
+      if (previousRoot && previousRoot !== root) {
+        this.#event(previousRoot, 'agent-rebound', id, null, { repoRoot: root }, now);
+        this.#promoteCoordinator(previousRoot, now);
+      }
       this.#event(root, 'agent-joined', id, null, { role: selectedRole, kind: kind.trim() }, now);
       this.db.exec('COMMIT');
       return { agentId: id, repoRoot: root, role: selectedRole, lastSeenAt: now };
@@ -608,15 +708,13 @@ export class AgentHubStore {
   inbox({ agentId, repoRoot = null, limit = 100 }) {
     const id = requireId(agentId, 'agentId');
     const boundedLimit = Math.max(1, Math.min(500, Number(limit) || 100));
-    const rows = repoRoot === null
-      ? this.db.prepare(`
-          SELECT * FROM messages WHERE recipient = ? AND acknowledged_at IS NULL
-          ORDER BY message_id LIMIT ?
-        `).all(id, boundedLimit)
-      : this.db.prepare(`
-          SELECT * FROM messages WHERE recipient = ? AND repo_root = ? AND acknowledged_at IS NULL
-          ORDER BY message_id LIMIT ?
-        `).all(id, canonicalRepoRoot(repoRoot), boundedLimit);
+    // Mail follows the terminal identity. Keep repoRoot accepted for compatibility,
+    // but never hide an unread message written before this terminal rebound.
+    void repoRoot;
+    const rows = this.db.prepare(`
+      SELECT * FROM messages WHERE recipient = ? AND acknowledged_at IS NULL
+      ORDER BY message_id LIMIT ?
+    `).all(id, boundedLimit);
     return rows.map((row) => ({
       messageId: Number(row.message_id),
       from: row.sender,
@@ -635,18 +733,42 @@ export class AgentHubStore {
       throw new TypeError('messageIds must be a non-empty array');
     }
     const now = this.clock();
-    const statement = this.db.prepare(`
+    const acknowledge = this.db.prepare(`
       UPDATE messages SET acknowledged_at = ?
       WHERE message_id = ? AND recipient = ? AND acknowledged_at IS NULL
     `);
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      const actor = this.db.prepare('SELECT repo_root FROM agents WHERE agent_id = ?').get(id);
+      if (!actor) throw new CoordinationConflict(`agent ${id} has not joined a workspace`);
       let acknowledged = 0;
-      for (const messageId of messageIds) {
-        acknowledged += Number(statement.run(now, Number(messageId), id).changes);
+      const rejectedMessageIds = [];
+      const readMessage = this.db.prepare('SELECT * FROM messages WHERE message_id = ?');
+      for (const requestedMessageId of messageIds) {
+        const messageId = Number(requestedMessageId);
+        const message = Number.isInteger(messageId) ? readMessage.get(messageId) : null;
+        if (!message || message.recipient !== id || message.acknowledged_at !== null) {
+          rejectedMessageIds.push(requestedMessageId);
+          continue;
+        }
+        const result = acknowledge.run(now, messageId, id);
+        if (result.changes !== 1) {
+          rejectedMessageIds.push(requestedMessageId);
+          continue;
+        }
+        acknowledged += 1;
+        this.#event(message.repo_root, 'message-acknowledged', id, message.task_id, {
+          actor: id,
+          messageId,
+          timestamp: now,
+        }, now);
+      }
+      if (acknowledged > 0) {
+        this.db.prepare('UPDATE agents SET last_seen_at = ? WHERE agent_id = ? AND repo_root = ?')
+          .run(now, id, actor.repo_root);
       }
       this.db.exec('COMMIT');
-      return { acknowledged };
+      return { acknowledged, rejectedMessageIds };
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;

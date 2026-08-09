@@ -17,6 +17,8 @@ async function connect(t, dbPath, agentId, {
   args = [SERVER],
   cleanup = true,
   repoRoot = '/repo',
+  heartbeatMs,
+  terminalProcessId,
 } = {}) {
   const client = new Client({ name: `test-${agentId}`, version: '1.0.0' });
   const transport = new StdioClientTransport({
@@ -29,11 +31,16 @@ async function connect(t, dbPath, agentId, {
       AGENT_HUB_KIND: 'codex',
       AGENT_HUB_REPO_ROOT: repoRoot,
       AGENT_HUB_DISABLE_WAKE: '1',
+      ...(heartbeatMs === undefined ? {} : { AGENT_HUB_HEARTBEAT_MS: String(heartbeatMs) }),
+      ...(terminalProcessId === undefined ? {} : { AGENT_HUB_PROCESS_ID: String(terminalProcessId) }),
     },
     stderr: 'pipe',
   });
+  const stderr = [];
+  transport.stderr?.on('data', (chunk) => stderr.push(String(chunk)));
   await client.connect(transport);
   if (cleanup) t.after(async () => client.close());
+  client.hubStderr = stderr;
   return client;
 }
 
@@ -128,6 +135,38 @@ test('normal MCP client close releases coordinator leadership immediately', asyn
   assert.equal(agent?.status, 'offline');
 });
 
+test('two MCP server processes retain one live terminal identity across separate tool calls', async () => {
+  const dbPath = join(mkdtempSync(join(tmpdir(), 'agent-hub-presence-')), 'hub.sqlite3');
+  const first = await connect({ after() {} }, dbPath, 'codex-persistent-terminal', {
+    cleanup: false,
+    terminalProcessId: process.pid,
+  });
+  payload(await first.callTool({ name: 'whoami', arguments: {} }));
+  await first.close();
+
+  const firstStore = new AgentHubStore({ dbPath });
+  const afterFirstCall = firstStore.status({ repoRoot: '/repo' }).agents
+    .find(({ agentId }) => agentId === 'codex-persistent-terminal');
+  firstStore.close();
+  assert.equal(afterFirstCall?.live, true);
+  assert.notEqual(afterFirstCall?.status, 'offline');
+
+  const second = await connect({ after() {} }, dbPath, 'codex-persistent-terminal', {
+    cleanup: false,
+    terminalProcessId: process.pid,
+  });
+  const identity = payload(await second.callTool({ name: 'whoami', arguments: {} }));
+  assert.equal(identity.agentId, 'codex-persistent-terminal');
+  await second.close();
+
+  const secondStore = new AgentHubStore({ dbPath });
+  const afterSecondCall = secondStore.status({ repoRoot: '/repo' }).agents
+    .find(({ agentId }) => agentId === 'codex-persistent-terminal');
+  secondStore.close();
+  assert.equal(afterSecondCall?.live, true);
+  assert.notEqual(afterSecondCall?.status, 'offline');
+});
+
 test('clean coordinator shutdown promotes and durably alerts a live worker', async (t) => {
   const dbPath = join(mkdtempSync(join(tmpdir(), 'agent-hub-failover-')), 'hub.sqlite3');
   const coordinator = await connect(t, dbPath, 'codex-old-coordinator', { cleanup: false });
@@ -158,7 +197,73 @@ test('a terminal launched above the repository can safely rebind itself', async 
   const store = new AgentHubStore({ dbPath });
   const old = store.status({ repoRoot: '/home' }).agents.find(({ agentId }) => agentId === 'codex-rebind');
   store.close();
-  assert.equal(old.status, 'offline');
+  assert.equal(old, undefined);
+});
+
+test('two terminal clients can inspect a foreign workspace without gaining a foreign write binding', async (t) => {
+  const dbPath = join(mkdtempSync(join(tmpdir(), 'agent-hub-foreign-read-')), 'hub.sqlite3');
+  const bound = await connect(t, dbPath, 'codex-bound', { repoRoot: '/bound-repo' });
+  const foreign = await connect(t, dbPath, 'codex-foreign', { repoRoot: '/foreign-repo' });
+
+  const foreignStatus = payload(await bound.callTool({ name: 'status', arguments: { repo_root: '/foreign-repo' } }));
+  assert.equal(foreignStatus.repoRoot, '/foreign-repo');
+  assert.deepEqual(foreignStatus.agents.map(({ agentId }) => agentId), ['codex-foreign']);
+  const foreignInbox = payload(await bound.callTool({ name: 'inbox', arguments: { repo_root: '/foreign-repo' } }));
+  assert.deepEqual(foreignInbox.messages, []);
+
+  const forgedHeartbeat = await bound.callTool({ name: 'heartbeat', arguments: { repo_root: '/foreign-repo' } });
+  assert.equal(forgedHeartbeat.isError, true);
+  const forgedMessage = await bound.callTool({
+    name: 'send_message',
+    arguments: { to: 'codex-foreign', repo_root: '/foreign-repo', body: 'wrong binding' },
+  });
+  assert.equal(forgedMessage.isError, true);
+  const stillForeign = payload(await foreign.callTool({ name: 'whoami', arguments: {} }));
+  assert.equal(stillForeign.repoRoot, '/foreign-repo');
+});
+
+test('two terminal clients renew active work during heartbeat and heartbeat follows a later rebind', async (t) => {
+  const dbPath = join(mkdtempSync(join(tmpdir(), 'agent-hub-heartbeat-')), 'hub.sqlite3');
+  const coordinator = await connect(t, dbPath, 'codex-heartbeat-coordinator', { heartbeatMs: 10 });
+  const worker = await connect(t, dbPath, 'codex-heartbeat-worker', { heartbeatMs: 10 });
+  const lane = payload(await coordinator.callTool({
+    name: 'dispatch_lane',
+    arguments: {
+      owner_id: 'codex-heartbeat-worker',
+      run_id: 'heartbeat-run',
+      task_id: 'long-work',
+      worktree: '/worktrees/heartbeat-worker',
+      branch: 'heartbeat-worker',
+      base_commit: 'abc123',
+      paths: ['agent-hub/src/agent-hub-stdio.mjs'],
+      contract: 'Keep the lease alive while the worker is busy.',
+      lease_seconds: 15,
+    },
+  }));
+  const beforeStore = new AgentHubStore({ dbPath });
+  const before = beforeStore.status({ repoRoot: '/repo' });
+  beforeStore.close();
+  const beforeLane = before.leases.find(({ laneId }) => laneId === lane.laneId);
+  assert.ok(beforeLane);
+
+  await new Promise((resolveWait) => setTimeout(resolveWait, 150));
+  const renewedStore = new AgentHubStore({ dbPath });
+  const renewed = renewedStore.status({ repoRoot: '/repo' }).leases
+    .find(({ laneId }) => laneId === lane.laneId);
+  renewedStore.close();
+  assert.ok(renewed && renewed.expiresAt > beforeLane.expiresAt, `heartbeat did not renew the active worker lease: ${worker.hubStderr.join('')}`);
+
+  payload(await worker.callTool({ name: 'finish_lane', arguments: { lane_id: lane.laneId, outcome: 'failed' } }));
+  payload(await worker.callTool({ name: 'join_workspace', arguments: { repo_root: '/repo-after-rebind' } }));
+  const afterJoin = new AgentHubStore({ dbPath }).status({ repoRoot: '/repo-after-rebind' })
+    .agents.find(({ agentId }) => agentId === 'codex-heartbeat-worker');
+  assert.ok(afterJoin);
+  await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+  const reboundStore = new AgentHubStore({ dbPath });
+  const afterHeartbeat = reboundStore.status({ repoRoot: '/repo-after-rebind' })
+    .agents.find(({ agentId }) => agentId === 'codex-heartbeat-worker');
+  reboundStore.close();
+  assert.ok(afterHeartbeat && afterHeartbeat.lastSeenAt > afterJoin.lastSeenAt, 'heartbeat did not follow the terminal to its current binding');
 });
 
 test('installed shell wrapper serves the stdio MCP protocol', async (t) => {
