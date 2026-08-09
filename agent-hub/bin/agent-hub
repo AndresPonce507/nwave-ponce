@@ -41,9 +41,29 @@ function inboxRequest(args, identity) {
   };
 }
 
+function bindIfKnown(identity) {
+  const binding = store.bindingForAgent(identity.agentId);
+  if (binding) identity.repoRoot = binding.repoRoot;
+  return binding;
+}
+
+function ensureBound(identity, binding) {
+  if (binding) return binding;
+  return store.joinWorkspace({
+    agentId: identity.agentId,
+    kind: identity.kind,
+    repoRoot: identity.repoRoot,
+    role: 'auto',
+    terminal: identity.terminal,
+    metadata: { transport: 'cli' },
+  });
+}
+
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   const identity = detectLocalIdentity();
+  const detectedRepoRoot = identity.repoRoot;
+  const binding = bindIfKnown(identity);
 
   if (command === 'identity') {
     await print(identity);
@@ -51,7 +71,7 @@ async function main() {
   }
 
   if (command === 'join') {
-    const repoRoot = resolve(args[0] || identity.repoRoot);
+    const repoRoot = resolve(args[0] || binding?.repoRoot || detectedRepoRoot);
     await print(store.joinWorkspace({
       agentId: identity.agentId,
       kind: identity.kind,
@@ -64,6 +84,7 @@ async function main() {
   }
 
   if (command === 'inbox') {
+    ensureBound(identity, binding);
     const { actorId, agentId, repoRoot, readOnly } = inboxRequest(args, identity);
     const messages = store.inbox({ agentId, repoRoot });
     const messageIds = messages.map(({ messageId }) => messageId);
@@ -104,19 +125,20 @@ async function main() {
     const [to, ...words] = args;
     const body = words.join(' ').trim();
     if (!to || !body) throw new TypeError('send requires an agent id and message');
-    const repoRoot = identity.repoRoot;
-    store.joinWorkspace({
-      agentId: identity.agentId,
-      kind: identity.kind,
-      repoRoot,
-      role: 'auto',
-      terminal: identity.terminal,
-      metadata: { transport: 'cli' },
-    });
+    const repoRoot = ensureBound(identity, binding).repoRoot;
     const sent = store.sendMessage({ from: identity.agentId, to, repoRoot, body });
-    const target = store.status({ repoRoot }).agents.find(({ agentId }) => agentId === to);
+    const workspace = store.status({ repoRoot });
+    const target = workspace.agents.find(({ agentId }) => agentId === to);
+    const targetIsIdle = target?.status === 'ready'
+      && !workspace.leases.some(({ ownerId }) => ownerId === to);
     const wake = target?.live
-      ? await wakeTerminalAgent({ agentId: to, kind: target.kind, terminal: target.terminal })
+      ? await wakeTerminalAgent({
+        agentId: to,
+        kind: target.kind,
+        terminal: target.terminal,
+        messageId: sent.messageId,
+        directInput: target.metadata?.directInput === true && targetIsIdle,
+      })
       : { status: 'durable-only', reason: 'target is not live' };
     await print({ ...sent, wake });
     return;

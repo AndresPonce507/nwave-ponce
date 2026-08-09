@@ -61,12 +61,19 @@ Leases expire so abandoned work cannot deadlock the build. Active MCP processes 
 terminal liveness every 30 seconds and release leadership on clean shutdown. Messages remain until
 the recipient acknowledges them.
 
-## Notification behavior
+## Notification and direct-input behavior
 
-The hub never types into or submits a terminal prompt. Active workers long-poll the durable inbox.
+By default, the hub never types into or submits a terminal prompt. Active workers long-poll the durable inbox.
 On macOS, assignment delivery may also show a desktop notification. Coordinator failover sends a
 durable status message to the promoted worker so it can rebuild the ready-lane plan. No tmux or daemon
 is required, and arbitrary prompt-driving is not exposed.
+
+An idle Terminal.app worker may explicitly opt in with `set_direct_input(enabled: true)`. For a new
+durable message, the Hub then focuses that registered `/dev/ttysNNN` tab and types only a fixed prompt
+to call `inbox` and `acknowledge_messages`. It never types an assignment body or a sender-provided
+string. Direct input is a fallback for an idle tab, not the scheduling authority: messages always remain
+in the durable inbox, and active lanes stay notification-only to avoid colliding with in-progress work.
+This requires macOS Accessibility permission for `osascript` and can steal Terminal focus.
 
 ## Security
 

@@ -33,10 +33,11 @@ function registerTools(server, store, { identity = null, wake = async () => ({ s
     return resolved;
   };
   const repoRoot = (value) => {
-    if (identity && value !== undefined && canonicalWorkspaceRoot(value) !== identity.repoRoot) {
-      throw new CoordinationConflict(`local agent is bound to ${identity.repoRoot}`);
+    const requested = value === undefined ? identity?.repoRoot : canonicalWorkspaceRoot(value);
+    if (identity && requested !== identity.repoRoot) {
+      throw new CoordinationConflict(`agent ${identity.agentId} joined ${identity.repoRoot}, requested ${requested}`);
     }
-    const resolved = identity?.repoRoot ?? value;
+    const resolved = identity?.repoRoot ?? requested;
     if (!resolved) throw new TypeError('repo root is required when no local identity is available');
     return resolved;
   };
@@ -54,10 +55,20 @@ function registerTools(server, store, { identity = null, wake = async () => ({ s
     }
     return identity?.kind ?? value ?? 'agent';
   };
-  const wakeRegisteredAgent = async (target, root) => {
-    const registered = store.status({ repoRoot: root }).agents.find(({ agentId: id }) => id === target);
+  const wakeRegisteredAgent = async (target, root, { messageId = null, directInputEligible = null } = {}) => {
+    const workspace = store.status({ repoRoot: root });
+    const registered = workspace.agents.find(({ agentId: id }) => id === target);
+    const idle = registered?.status === 'ready'
+      && !workspace.leases.some(({ ownerId }) => ownerId === target);
     return registered?.live
-      ? wake({ agentId: target, kind: registered.kind, terminal: registered.terminal })
+      ? wake({
+        agentId: target,
+        kind: registered.kind,
+        terminal: registered.terminal,
+        messageId,
+        directInput: registered.metadata?.directInput === true
+          && (directInputEligible ?? idle),
+      })
       : { status: 'durable-only', reason: 'target is not live' };
   };
   const add = (name, definition, handler) => {
@@ -169,7 +180,32 @@ function registerTools(server, store, { identity = null, wake = async () => ({ s
       body,
       taskId: task_id ?? null,
     });
-    return { ...sent, wake: await wakeRegisteredAgent(to, root) };
+    return { ...sent, wake: await wakeRegisteredAgent(to, root, { messageId: sent.messageId }) };
+  });
+
+  add('set_direct_input', {
+    title: 'Enable or disable direct Terminal input nudges',
+    description: 'Opt in this idle Terminal tab to a fixed macOS typed nudge for newly delivered durable Hub messages. The inbox remains authoritative.',
+    inputSchema: {
+      agent_id: z.string().optional(),
+      repo_root: z.string().optional(),
+      enabled: z.boolean(),
+    },
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  }, ({ agent_id, repo_root, enabled }) => {
+    const id = agentId(agent_id);
+    const root = repoRoot(repo_root);
+    const current = store.status({ repoRoot: root }).agents.find(({ agentId: currentId }) => currentId === id);
+    if (!current) throw new CoordinationConflict(`agent ${id} has not joined ${root}`);
+    const metadata = { ...current.metadata, directInput: enabled };
+    store.heartbeat({
+      agentId: id,
+      repoRoot: root,
+      status: current.status,
+      currentTask: current.currentTask,
+      metadata,
+    });
+    return { enabled, repoRoot: root, agentId: id, delivery: 'durable-inbox-plus-direct-nudge' };
   });
 
   add('inbox', {
@@ -267,6 +303,10 @@ function registerTools(server, store, { identity = null, wake = async () => ({ s
     annotations: { readOnlyHint: false, openWorldHint: false },
   }, async ({ coordinator_id, contract, owner_id, repo_root, run_id, task_id, worktree, branch, base_commit, paths, flows, artifacts, migration, lane_type, depends_on, lease_seconds }) => {
     const root = repoRoot(repo_root);
+    const beforeDispatch = store.status({ repoRoot: root });
+    const targetBeforeDispatch = beforeDispatch.agents.find(({ agentId: id }) => id === owner_id);
+    const targetWasIdle = targetBeforeDispatch?.status === 'ready'
+      && !beforeDispatch.leases.some(({ ownerId }) => ownerId === owner_id);
     const lane = store.dispatchLane({
       coordinatorId: agentId(coordinator_id),
       contract,
@@ -285,7 +325,13 @@ function registerTools(server, store, { identity = null, wake = async () => ({ s
       dependsOn: depends_on,
       leaseSeconds: lease_seconds,
     });
-    return { ...lane, wake: await wakeRegisteredAgent(owner_id, root) };
+    return {
+      ...lane,
+      wake: await wakeRegisteredAgent(owner_id, root, {
+        messageId: lane.messageId,
+        directInputEligible: targetWasIdle,
+      }),
+    };
   });
 
   add('renew_lane', {

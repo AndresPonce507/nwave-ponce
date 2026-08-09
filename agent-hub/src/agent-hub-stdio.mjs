@@ -11,6 +11,11 @@ import { wakeTerminalAgent } from './terminal-wake.mjs';
 const identity = detectLocalIdentity();
 const dbPath = process.env.AGENT_HUB_DB_PATH || join(homedir(), '.agent-hub', 'hub.sqlite3');
 const store = new AgentHubStore({ dbPath });
+const priorBinding = store.bindingForAgent(identity.agentId);
+if (priorBinding) {
+  identity.repoRoot = priorBinding.repoRoot;
+  identity.autoRegister = true;
+}
 if (identity.autoRegister) {
   store.joinWorkspace({
     agentId: identity.agentId,
@@ -18,7 +23,13 @@ if (identity.autoRegister) {
     repoRoot: identity.repoRoot,
     role: 'auto',
     terminal: identity.terminal,
-    metadata: { transport: 'stdio' },
+    metadata: {
+      ...priorBinding?.metadata,
+      transport: 'stdio',
+      ...(process.env.AGENT_HUB_DIRECT_INPUT === undefined
+        ? {}
+        : { directInput: process.env.AGENT_HUB_DIRECT_INPUT === '1' }),
+    },
   });
 }
 

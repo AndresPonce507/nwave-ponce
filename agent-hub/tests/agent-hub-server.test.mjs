@@ -86,3 +86,64 @@ test('a terminal may read foreign status and its own foreign inbox but cannot wr
     ['inbox', 'codex-terminal-one', '/foreign-repo', 100],
   ]);
 });
+
+test('an idle opted-in Terminal worker receives a direct nudge for a durable message', async (t) => {
+  const wakeCalls = [];
+  const store = {
+    status({ repoRoot }) {
+      return {
+        repoRoot,
+        agents: [
+          {
+            agentId: 'codex-coordinator', kind: 'codex', live: true, status: 'ready', metadata: {},
+            terminal: { tty: '/dev/ttys001', app: 'Terminal', processId: 1 },
+          },
+          {
+            agentId: 'codex-worker', kind: 'codex', live: true, status: 'ready', metadata: { directInput: true },
+            terminal: { tty: '/dev/ttys002', app: 'Terminal', processId: 2 },
+          },
+        ],
+        leases: [],
+        history: [],
+      };
+    },
+    sendMessage() {
+      return { messageId: 73, createdAt: 1 };
+    },
+  };
+  const identity = {
+    agentId: 'codex-coordinator',
+    kind: 'codex',
+    repoRoot: '/repo',
+    terminal: { tty: '/dev/ttys001', app: 'Terminal', processId: 1 },
+  };
+  const server = createAgentHubMcpServer({
+    store,
+    identity,
+    wake: async (input) => {
+      wakeCalls.push(input);
+      return { status: 'direct-input-sent', delivery: 'durable-inbox', messageId: input.messageId };
+    },
+  });
+  const client = new Client({ name: 'server-direct-input-test', version: '1.0.0' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+
+  const sent = text(await client.callTool({
+    name: 'send_message',
+    arguments: { to: 'codex-worker', body: 'Durable assignment is in the inbox.' },
+  }));
+  assert.deepEqual(sent.wake, { status: 'direct-input-sent', delivery: 'durable-inbox', messageId: 73 });
+  assert.deepEqual(wakeCalls, [{
+    agentId: 'codex-worker',
+    kind: 'codex',
+    terminal: { tty: '/dev/ttys002', app: 'Terminal', processId: 2 },
+    messageId: 73,
+    directInput: true,
+  }]);
+});

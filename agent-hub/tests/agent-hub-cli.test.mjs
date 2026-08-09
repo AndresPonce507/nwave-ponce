@@ -123,3 +123,30 @@ test('CLI identity remains unique and deterministic when the terminal supplies a
   assert.equal(identity.agentId, 'codex-terminal-three');
   assert.equal(identity.repoRoot, '/repo');
 });
+
+test('CLI send keeps a terminal on its prior joined workspace instead of rebinding to its parent cwd', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agent-hub-cli-bound-send-'));
+  const dbPath = join(root, 'hub.sqlite3');
+  const parentRoot = join(root, 'parent');
+  const repoRoot = join(root, 'repo');
+  const store = new AgentHubStore({ dbPath });
+  store.joinWorkspace({ agentId: 'coordinator', kind: 'codex', repoRoot, role: 'coordinator' });
+  store.joinWorkspace({ agentId: 'worker', kind: 'codex', repoRoot, role: 'worker' });
+  store.close();
+
+  const sent = run(
+    ['send', 'worker', 'This must remain on the joined repository.'],
+    terminalIdentity({ dbPath, agentId: 'coordinator', repoRoot: parentRoot }),
+  );
+  assert.equal(sent.messageId > 0, true);
+
+  const verificationStore = new AgentHubStore({ dbPath });
+  const coordinator = verificationStore.bindingForAgent('coordinator');
+  assert.equal(coordinator.repoRoot, repoRoot);
+  assert.equal(verificationStore.status({ repoRoot: parentRoot }).agents.some(({ agentId }) => agentId === 'coordinator'), false);
+  assert.deepEqual(
+    verificationStore.inbox({ agentId: 'worker' }).map(({ body }) => body),
+    ['This must remain on the joined repository.'],
+  );
+  verificationStore.close();
+});

@@ -548,6 +548,27 @@ export class AgentHubStore {
     this.db.close();
   }
 
+  bindingForAgent(agentId) {
+    const id = requireId(agentId, 'agentId');
+    const row = this.db.prepare('SELECT * FROM agents WHERE agent_id = ?').get(id);
+    if (!row) return null;
+    return {
+      agentId: row.agent_id,
+      repoRoot: row.repo_root,
+      kind: row.kind,
+      role: row.role,
+      status: row.status,
+      currentTask: row.current_task,
+      lastSeenAt: Number(row.last_seen_at),
+      terminal: {
+        tty: row.terminal_tty,
+        app: row.terminal_app,
+        processId: row.process_id === null ? null : Number(row.process_id),
+      },
+      metadata: parseJson(row.metadata_json, {}),
+    };
+  }
+
   joinWorkspace({ agentId, kind, repoRoot, role = 'auto', terminal = {}, metadata = {} }) {
     const id = requireId(agentId, 'agentId');
     const root = canonicalRepoRoot(repoRoot);
@@ -811,7 +832,7 @@ export class AgentHubStore {
         messageId: Number(result.lastInsertRowid),
       });
       this.db.exec('COMMIT');
-      return lane;
+      return { ...lane, messageId: Number(result.lastInsertRowid) };
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;

@@ -30,6 +30,7 @@ async function connect(t, dbPath, agentId, {
       AGENT_HUB_AGENT_ID: agentId,
       AGENT_HUB_KIND: 'codex',
       AGENT_HUB_REPO_ROOT: repoRoot,
+      AGENT_HUB_TTY: `/dev/${agentId}`,
       AGENT_HUB_DISABLE_WAKE: '1',
       ...(heartbeatMs === undefined ? {} : { AGENT_HUB_HEARTBEAT_MS: String(heartbeatMs) }),
       ...(terminalProcessId === undefined ? {} : { AGENT_HUB_PROCESS_ID: String(terminalProcessId) }),
@@ -198,6 +199,41 @@ test('a terminal launched above the repository can safely rebind itself', async 
   const old = store.status({ repoRoot: '/home' }).agents.find(({ agentId }) => agentId === 'codex-rebind');
   store.close();
   assert.equal(old, undefined);
+});
+
+test('a restarted MCP child restores its explicit joined workspace instead of its parent cwd', async (t) => {
+  const dbPath = join(mkdtempSync(join(tmpdir(), 'agent-hub-restored-binding-')), 'hub.sqlite3');
+  const coordinator = await connect(t, dbPath, 'codex-coordinator', { repoRoot: '/repo' });
+  const first = await connect({ after() {} }, dbPath, 'codex-restarted', {
+    cleanup: false,
+    repoRoot: '/parent-directory',
+  });
+  payload(await first.callTool({ name: 'join_workspace', arguments: { repo_root: '/repo' } }));
+  await first.close();
+
+  const restarted = await connect(t, dbPath, 'codex-restarted', { repoRoot: '/parent-directory' });
+  const identity = payload(await restarted.callTool({ name: 'whoami', arguments: {} }));
+  assert.equal(identity.repoRoot, '/repo');
+  const sent = await restarted.callTool({
+    name: 'send_message',
+    arguments: { to: 'codex-coordinator', body: 'The restored binding owns this message.' },
+  });
+  assert.equal(sent.isError, undefined);
+  const received = payload(await coordinator.callTool({ name: 'inbox', arguments: {} }));
+  assert.deepEqual(received.messages.map(({ body }) => body), ['The restored binding owns this message.']);
+});
+
+test('a terminal may opt in its own idle tab to direct input nudges', async (t) => {
+  const dbPath = join(mkdtempSync(join(tmpdir(), 'agent-hub-direct-input-')), 'hub.sqlite3');
+  const client = await connect(t, dbPath, 'codex-direct-input');
+  const enabled = payload(await client.callTool({
+    name: 'set_direct_input',
+    arguments: { enabled: true },
+  }));
+  assert.equal(enabled.enabled, true);
+  const status = payload(await client.callTool({ name: 'status', arguments: {} }));
+  const agent = status.agents.find(({ agentId }) => agentId === 'codex-direct-input');
+  assert.equal(agent.metadata.directInput, true);
 });
 
 test('two terminal clients can inspect a foreign workspace without gaining a foreign write binding', async (t) => {
