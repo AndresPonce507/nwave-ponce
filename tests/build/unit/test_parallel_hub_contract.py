@@ -68,6 +68,11 @@ def test_deliver_surfaces_require_a_persistent_bounded_coordinator_cadence() -> 
             "dependency-ready",
             "disjoint",
             "Dispatch every ready legal lane",
+            "Direct terminal prompting is a guarded fallback",
+            "explicitly submit it",
+            "Typing alone is not delivery",
+            "active processing or a response",
+            "Never submit an existing queued prompt",
             "immediate gate handoff",
             "all required integration gates are green",
         ):

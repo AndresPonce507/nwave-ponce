@@ -206,11 +206,18 @@ INPUT: "{feature-description}"
                worktree. If capacity is already leased, nudge the appropriate worker
                and continue polling; do not manufacture parallel work or bypass a
                dependency, ownership, migration, or JIT barrier.
-            6. On a lane completion, run its immediate gate handoff: validate the
+            6. Direct terminal prompting is a guarded fallback, never a substitute
+               for the durable Hub. When it is needed, type only a
+               coordinator-authored instruction, explicitly submit it, then observe
+               the target until it shows active processing or a response. Typing alone
+               is not delivery. If it remains a draft, retry the submission once and
+               record the result. Never submit an existing queued prompt or any text
+               the coordinator did not author.
+            7. On a lane completion, run its immediate gate handoff: validate the
                reported evidence and isolated DES events, then run its applicable
                step acceptance, UI/Vera, and merge gates. Only a green COMMIT/PASS
                handoff can unlock successors; a failure blocks its dependents.
-            7. Repeat the pass until no active or legal-ready work remains and all
+            8. Repeat the pass until no active or legal-ready work remains and all
                required integration gates are green. Integration still waits for all
                run work lanes to finish successfully; it is never a shortcut around
                the dependency or serial-merge barriers.
