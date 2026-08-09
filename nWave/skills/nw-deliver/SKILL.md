@@ -181,6 +181,47 @@ At the start of execution, create these tasks using TaskCreate and follow them i
    shared-file overlap, failed lane, or migration turns that batch serial. This
    is real parallel delivery, not parallel prose.
 
+   When the local `agent_hub` MCP tools are available, every terminal MUST first
+   call `join_workspace` with the current repository root, then call `status`.
+   Create one durable, unique `run_id` for this DELIVER session and include the
+   same `run_id` on every work and integration lane. The first live terminal is
+   coordinator. For every external-terminal step, first create and verify a clean
+   isolated worktree and branch at the declared base commit, then use `dispatch_lane`
+   with a unique task ID plus that existing worktree's exact branch, base commit,
+   paths, user flows, generated artifacts, `depends_on`, migration flag, and `run_id`.
+   Do not cap the batch at one lane per terminal. Each terminal is a supervisor
+   that may own multiple disjoint leases and fan them out to its internal agent
+   fleet. Dispatch every dependency-ready safe step, including five or more slices
+   when the declared boundaries prove they cannot collide.
+   Keep scheduling work-conserving: refill free slots with the next meaningful,
+   workflow-authorized production or review lane. Vera/UI examination, test shards,
+   and seam/risk checks may use internal read-only subagents under the existing step
+   lease; they are never separate hub leases. Never invent filler work or start
+   deferred JIT ATs.
+   A non-coordinator terminal MUST call `wait_for_messages` or `inbox`, parse each
+   assignment body as the structured `{contract, lane}` envelope, persist it, then
+   call `acknowledge_messages` with its returned message IDs. It executes only the
+   envelope's leased lanes and MUST NOT independently schedule work while a live
+   coordinator exists. A durable coordinator-failover status message promotes one
+   worker; that worker MUST rebuild the plan from `status` before dispatching work.
+   Routine DELIVER questions and approvals MUST NOT pause the build. Resolve them from
+   the repository truth file, accepted architecture, acceptance contract, and Andres's
+   digital twin, in that order; record and broadcast the decision, then continue.
+   Escalate only new irreversible authority, a missing external credential, or an
+   unresolvable contract contradiction.
+   Workers MUST stay inside that leased scope, publish decisions and blockers through
+   the hub, and use the envelope's `laneId` for `renew_lane` and `finish_lane`.
+   Successful completion evidence has this exact shape:
+   `{"commit":"<40-character commit hash>","tests":[{"command":"<exact command>","status":"PASS"}]}`.
+   Include every command required to prove the lane green and never report PASS
+   without running it. Before integration, create a clean isolated integration
+   worktree and branch at the integration base commit. Claim that existing worktree
+   with a non-empty scope (normally `paths: ["."]`), `lane_type: integration`, the
+   same `run_id`, and `depends_on` containing every completed work task in that run,
+   only after all work lanes finish successfully. Merge branches serially, then run
+   shared suites. Hub overlap or lease refusal is a hard serial fallback. If the
+   hub is unavailable, keep using the in-process safe-batch rules above.
+
 3.5. **Post-Merge Integration Gate (Hard Gate)** — AFTER all steps reach COMMIT/PASS, BEFORE Phase 3. Gate: full acceptance suite passes in all environments AND every story's Elevator Pitch demo command produces non-empty output.
    - a. Run `pipenv run pytest tests/acceptance/{feature-id}/ -v --tb=short`.
    - b. Run acceptance tests against EVERY environment listed in the `## Wave: DEVOPS / [REF] Environment Matrix` section of `feature-delta.md` (lean v3.14) OR `docs/feature/{feature-id}/devops/environments.yaml` (legacy multi-file). If neither, use defaults: `clean`, `with-pre-commit`, `with-stale-config`.

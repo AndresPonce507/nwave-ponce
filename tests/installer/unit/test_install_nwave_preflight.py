@@ -15,6 +15,13 @@ from scripts.install.error_codes import ENV_NO_VENV
 from scripts.install.preflight_checker import CheckResult
 
 
+def test_installer_prioritizes_the_active_source_checkout() -> None:
+    """Editable installs must not import stale bundled scripts from site-packages."""
+    from scripts.install import install_nwave
+
+    assert sys.path[0] == str(install_nwave._project_root)
+
+
 class TestInstallNwavePreflightIntegration:
     """Tests for install_nwave.py preflight integration."""
 

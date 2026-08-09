@@ -20,17 +20,13 @@ catches any unintended sibling mutations.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from pathlib import Path
 from unittest.mock import MagicMock
 
 from nwave_ai.state_delta import assert_state_delta, set_to
 
 from scripts.install.plugins.base import InstallContext
 from scripts.install.plugins.codex_skills_plugin import CodexSkillsPlugin
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 # ---------------------------------------------------------------------------
@@ -266,6 +262,51 @@ class TestInstallCopiesSkills:
                 # stranger-skill.exists must remain False (implicit-unchanged)
             },
         )
+
+    def test_public_install_keeps_command_skills_without_agent_ownership(
+        self, tmp_path, monkeypatch
+    ):
+        """The actual DELIVER command skill must reach the real Codex target."""
+        repository_root = Path(__file__).resolve().parents[4]
+        command = (
+            repository_root / "nWave" / "skills" / "nw-deliver" / "SKILL.md"
+        ).read_text(encoding="utf-8")
+        catalog = "agents:\n  public-agent:\n    public: true\n"
+        context, _, _ = _make_context(
+            tmp_path,
+            skills={"nw-deliver": command},
+            public_agents_yaml=catalog,
+        )
+        context.dev_mode = False
+        codex_skills_dir = tmp_path / "home" / ".agents" / "skills"
+        codex_config_dir = tmp_path / "home" / ".codex"
+        codex_config_dir.mkdir(parents=True)
+        _patch_codex_dirs(monkeypatch, codex_skills_dir, codex_config_dir)
+
+        result = CodexSkillsPlugin().install(context)
+
+        assert result.success is True
+        installed = codex_skills_dir / "nw-deliver" / "SKILL.md"
+        assert installed.is_file()
+        installed_content = installed.read_text(encoding="utf-8")
+        for required_contract in (
+            "agent_hub",
+            "join_workspace",
+            "run_id",
+            "dispatch_lane",
+            "wait_for_messages",
+            "structured `{contract, lane}` envelope",
+            "acknowledge_messages",
+            "laneId",
+            "renew_lane",
+            "finish_lane",
+            '"commit":"<40-character commit hash>"',
+            '"status":"PASS"',
+            "lane_type: integration",
+            "depends_on",
+            "coordinator-failover status message",
+        ):
+            assert required_contract in installed_content
 
     def test_install_strips_forbidden_frontmatter_fields(self, tmp_path, monkeypatch):
         """

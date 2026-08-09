@@ -42,6 +42,7 @@ if _project_root not in sys.path:
 
 from scripts.shared import hook_definitions as shared_hooks  # noqa: E402
 from scripts.shared.agent_catalog import (  # noqa: E402
+    detect_command_skills,
     is_public_agent,
     load_public_agents,
 )
@@ -419,7 +420,10 @@ def copy_skills(
     ownership_map = build_ownership_map(agents_dir) if agents_dir.exists() else {}
 
     entries = enumerate_skills(source_dir)
-    filtered = filter_public_skills(entries, agents, ownership_map)
+    command_skills = detect_command_skills(source_dir)
+    filtered = filter_public_skills(
+        entries, agents, ownership_map, command_skills
+    )
     skipped = len(entries) - len(filtered)
     count = copy_skills_to_target(filtered, dest_dir)
 

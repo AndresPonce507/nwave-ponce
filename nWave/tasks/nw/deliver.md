@@ -155,14 +155,60 @@ INPUT: "{feature-description}"
         instead of concurrent read/modify/write on execution-log.json.
         d1. Eligible steps have completed dependencies and disjoint `files_to_modify`,
             user flows, generated artifacts, and migrations.
-        d2. Create one git worktree and branch per eligible step. Every crafter gets
+            When `agent_hub` MCP tools are available, every terminal MUST first call
+            `join_workspace` with the current repository root, then call `status`.
+            Create one durable, unique `run_id` for this DELIVER session and include
+            the same `run_id` on every work and integration lane. The first live
+            terminal is coordinator. It plans every external-terminal step but
+            MUST NOT dispatch until d2 has created and verified that step's
+            isolated worktree.
+            Do not cap the batch at one lane per terminal. Each terminal is a
+            supervisor that may own multiple disjoint leases and fan them out to
+            its internal agents. Dispatch every dependency-ready safe step, including
+            five or more slices when the boundaries prove they cannot collide.
+            Keep scheduling work-conserving: refill free slots with the next meaningful,
+            workflow-authorized production or review lane. Vera/UI examination, test
+            shards, and seam/risk checks may use internal read-only subagents under the
+            existing step lease; they are never separate hub leases. Never invent filler
+            work or start deferred JIT ATs.
+            A non-coordinator terminal MUST call `wait_for_messages` or `inbox`,
+            parse each assignment body as the structured `{contract, lane}` envelope,
+            persist the assignment, then call `acknowledge_messages` with its returned
+            message IDs. It executes only the envelope's leased lanes and MUST NOT
+            independently schedule work while a live coordinator exists. A durable
+            coordinator-failover status message promotes one worker; that worker MUST
+            rebuild the plan from `status` before dispatching further work.
+            Routine DELIVER questions and approvals MUST NOT pause the build. Resolve
+            them from the repository truth file, accepted architecture, acceptance
+            contract, and Andres's digital twin, in that order; record and broadcast
+            the decision, then continue. Escalate only new irreversible authority, a
+            missing external credential, or an unresolvable contract contradiction.
+        d2. Create one clean git worktree and branch per eligible step at its declared
+            base commit. Then use `dispatch_lane`, declaring a unique task ID plus
+            that existing worktree's exact branch, base commit, paths, flows,
+            artifacts, `depends_on`, migration flag, and `run_id`. Every crafter gets
             exactly one step and records every phase with `--isolated-lane`.
+            Hub workers MUST stay inside the leased scope, send decisions and blockers
+            immediately, and use the envelope's `laneId` for `renew_lane` and
+            `finish_lane`. Successful completion evidence has this exact shape:
+            `{"commit":"<40-character commit hash>","tests":[{"command":"<exact command>","status":"PASS"}]}`.
+            Include every command required to prove the lane green. Never report PASS
+            without running those commands.
         d3. Never run concurrent crafters in the root worktree. A shared-file overlap,
             migration, common generated artifact, or ambiguous ownership makes the batch serial.
         d4. Wait for ALL agents in the batch. Verify each shard with
             `des-verify-integrity` before integrating branches one at a time.
         d5. After each merge run the step AT. After the batch run the shared feature
             acceptance suite and the full regression suite.
+            First create a clean isolated integration worktree and branch at the
+            integration base commit. Hub integration MUST be claimed for that existing
+            worktree with a non-empty scope (normally `paths: ["."]`),
+            `lane_type: integration`, the same `run_id`, and `depends_on` containing
+            every completed work task in that run. Claim it only after all work lanes
+            finish successfully. Merge one branch at a time. An overlap or lease
+            refusal is a hard serial fallback. If
+            `agent_hub` is unavailable, use the in-process safe-batch protocol in this
+            section.
         d6. User-visible steps run `des-verify-ui` after GREEN, then Vera records
             `des-record-examine` before their COMMIT. Non-visual steps require their
             explicit N/A rationale.

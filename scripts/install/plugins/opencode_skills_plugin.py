@@ -24,7 +24,7 @@ from scripts.install.plugins.base import (
     InstallContext,
     PluginResult,
 )
-from scripts.shared.agent_catalog import load_public_agents
+from scripts.shared.agent_catalog import detect_command_skills, load_public_agents
 from scripts.shared.platform_contracts import OPENCODE_SKILL_FORBIDDEN_FIELDS
 from scripts.shared.skill_distribution import (
     SkillEntry,
@@ -264,7 +264,10 @@ class OpenCodeSkillsPlugin(InstallationPlugin):
             )
 
             entries = enumerate_skills(skills_source)
-            entries = filter_public_skills(entries, public_agents, ownership_map)
+            command_skills = detect_command_skills(skills_source)
+            entries = filter_public_skills(
+                entries, public_agents, ownership_map, command_skills
+            )
 
             duplicate_names = _detect_duplicate_names(entries)
 

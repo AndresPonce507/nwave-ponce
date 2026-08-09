@@ -54,8 +54,9 @@ def _files_content_equal(source: Path, target: Path) -> bool:
 # This allows the script to work when run directly or as a module
 _script_dir = Path(__file__).parent
 _project_root = _script_dir.parent.parent
-if str(_project_root) not in sys.path:
-    sys.path.insert(0, str(_project_root))
+_project_root_text = str(_project_root)
+sys.path[:] = [entry for entry in sys.path if entry != _project_root_text]
+sys.path.insert(0, _project_root_text)
 
 
 # Support both standalone execution and package import
