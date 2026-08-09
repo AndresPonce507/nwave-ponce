@@ -209,6 +209,35 @@ At the start of execution, create these tasks using TaskCreate and follow them i
    digital twin, in that order; record and broadcast the decision, then continue.
    Escalate only new irreversible authority, a missing external credential, or an
    unresolvable contract contradiction.
+   **Persistent coordinator control loop.** The coordinator MUST remain active and
+   repeat this bounded pass until the DELIVER run is complete or it has reported an
+   authorized terminal blocker. A temporarily empty ready queue is a waiting state,
+   never permission to end the coordinator turn:
+   1. Every 30 seconds or less, and immediately after a dispatch, worker update, or
+      gate result, call `status` and `inbox` for the durable run.
+   2. Parse and persist every worker update, then call `acknowledge_messages` with its
+      returned message IDs. Record a completion, decision, or blocker before using it
+      to schedule work.
+   3. Keep every active lease live before expiry: the coordinator calls `renew_lane`
+      for lanes it owns, and immediately nudges each external lane owner to renew its
+      own lease. Never impersonate an owner or duplicate a leased scope; a failed
+      renewal follows normal expiry, reclaim, or hard serial-fallback handling.
+   4. Recompute the dependency graph on every pass. Only COMMIT/PASS predecessors
+      unlock dependency-ready lanes, and only lanes with disjoint paths, user flows,
+      generated artifacts, and migrations are eligible together. Deferred JIT ATs and
+      invented filler remain ineligible.
+   5. Dispatch every ready legal lane to a free supervisor with an isolated worktree.
+      If capacity is already leased, nudge the appropriate worker and continue
+      polling; do not manufacture parallel work or bypass a dependency, ownership,
+      migration, or JIT barrier.
+   6. On a lane completion, run its immediate gate handoff: validate the reported
+      evidence and isolated DES events, then run its applicable step acceptance,
+      UI/Vera, and merge gates. Only a green COMMIT/PASS handoff can unlock successors;
+      a failure blocks its dependents.
+   7. Repeat the pass until no active or legal-ready work remains and all required
+      integration gates are green. Integration still waits for all run work lanes to
+      finish successfully; it is never a shortcut around the dependency or serial-merge
+      barriers.
    Workers MUST stay inside that leased scope, publish decisions and blockers through
    the hub, and use the envelope's `laneId` for `renew_lane` and `finish_lane`.
    Successful completion evidence has this exact shape:

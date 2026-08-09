@@ -49,6 +49,35 @@ def test_deliver_surfaces_enforce_external_terminal_hub_contract() -> None:
         assert "deferred JIT ATs" in normalized
 
 
+def test_deliver_surfaces_require_a_persistent_bounded_coordinator_cadence() -> None:
+    surfaces = [
+        REPO_ROOT / "nWave" / "tasks" / "nw" / "deliver.md",
+        REPO_ROOT / "nWave" / "skills" / "nw-deliver" / "SKILL.md",
+    ]
+
+    for surface in surfaces:
+        content = surface.read_text(encoding="utf-8")
+        cadence_start = content.index("Persistent coordinator control loop")
+        cadence = " ".join(content[cadence_start:].split())
+
+        for required in (
+            "30 seconds or less",
+            "`status` and `inbox`",
+            "acknowledge_messages",
+            "renew_lane",
+            "dependency-ready",
+            "disjoint",
+            "Dispatch every ready legal lane",
+            "immediate gate handoff",
+            "all required integration gates are green",
+        ):
+            assert required in cadence, f"{surface} omits {required!r} from the cadence"
+
+        assert cadence.index("`status` and `inbox`") < cadence.index(
+            "acknowledge_messages"
+        ) < cadence.index("renew_lane") < cadence.index("Dispatch every ready legal lane")
+
+
 def test_deliver_command_skill_survives_public_distribution_filter() -> None:
     skills = REPO_ROOT / "nWave" / "skills"
     public_agents = load_public_agents(REPO_ROOT / "nWave")
