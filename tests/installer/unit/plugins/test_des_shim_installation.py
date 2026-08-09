@@ -75,6 +75,7 @@ PBT amplification results (cross-instance pilot):
 import json
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -297,6 +298,20 @@ class TestShimsCopiedToBinDirectory:
             universe=set(tracked),
             expected={slot: set_to(True) for slot in tracked},
         )
+
+    def test_installed_shims_use_the_installer_python_not_path_python3(
+        self, tmp_path: Path
+    ) -> None:
+        """A modern DES runtime must not silently fall back to an older python3."""
+        context, _shims_dir, claude_dir = _make_context(tmp_path)
+
+        DESPlugin()._install_des_shims(context)
+
+        for shim_name in SHIM_NAMES:
+            first_line = (claude_dir / "bin" / shim_name).read_text(
+                encoding="utf-8"
+            ).splitlines()[0]
+            assert first_line == f"#!{sys.executable}"
 
 
 # ---------------------------------------------------------------------------

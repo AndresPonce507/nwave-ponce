@@ -883,6 +883,18 @@ class DESPlugin(InstallationPlugin):
                 dst = target_bin / shim_name
                 if not context.dry_run:
                     shutil.copy2(src, dst)
+                    content = dst.read_text(encoding="utf-8")
+                    portable_shebang = "#!/usr/bin/env python3\n"
+                    if content.startswith(portable_shebang):
+                        # The copied DES module uses Python 3.10+ syntax.  A
+                        # bare python3 may resolve to an older system runtime,
+                        # even though the installer itself is running from the
+                        # compatible nWave tool environment.  Pin the installed
+                        # shim to that verified interpreter.
+                        dst.write_text(
+                            f"#!{sys.executable}\n{content[len(portable_shebang):]}",
+                            encoding="utf-8",
+                        )
                     dst.chmod(0o755)
 
             # Update settings.json env.PATH with absolute bin path
