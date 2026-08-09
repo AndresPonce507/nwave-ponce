@@ -171,6 +171,7 @@ test('CLI watchdog uses a one-pass durable directive instead of claiming work it
   const verificationStore = new AgentHubStore({ dbPath });
   assert.equal(verificationStore.inbox({ agentId: 'coordinator' }).length, 1);
   assert.deepEqual(verificationStore.status({ repoRoot }).leases, []);
+  assert.equal(verificationStore.bindingForAgent('worker').role, 'reviewer');
   verificationStore.close();
 });
 

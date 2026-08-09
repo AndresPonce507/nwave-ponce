@@ -146,11 +146,19 @@ async function main() {
   }
 
   if (command === 'watch') {
-    ensureBound(identity, binding);
     const once = args.includes('--once');
     const forceDirectInput = args.includes('--direct-input') || process.env.AGENT_HUB_WATCHDOG_DIRECT_INPUT === '1';
     const repoArgument = args.find((argument) => argument !== '--once' && argument !== '--direct-input');
-    const repoRoot = resolve(repoArgument || store.bindingForAgent(identity.agentId).repoRoot);
+    const repoRoot = resolve(repoArgument || binding?.repoRoot || identity.repoRoot);
+    // A watchdog observes and nudges. It must never win coordinator failover.
+    store.joinWorkspace({
+      agentId: identity.agentId,
+      kind: identity.kind,
+      repoRoot,
+      role: 'reviewer',
+      terminal: identity.terminal,
+      metadata: { transport: 'watchdog', excludeFromLeadership: true },
+    });
     const intervalMs = Number(process.env.AGENT_HUB_WATCH_INTERVAL_MS || 20_000);
     if (!Number.isFinite(intervalMs) || intervalMs < 1_000 || intervalMs > 60_000) {
       throw new TypeError('AGENT_HUB_WATCH_INTERVAL_MS must be between 1000 and 60000');
