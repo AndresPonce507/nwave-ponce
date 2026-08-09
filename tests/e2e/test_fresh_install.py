@@ -67,6 +67,8 @@ _EXPECTED_SHIMS = [
     "des-init-log",
     "des-verify-integrity",
     "des-roadmap",
+    "des-verify-ui",
+    "des-record-examine",
     "des-health-check",
 ]
 
@@ -172,7 +174,7 @@ class TestFreshInstallShimsDeployed:
     """Stat-level: shims exist in ~/.claude/bin/ with mode 0o755."""
 
     def test_all_shims_exist_with_correct_mode(self, fresh_install_container) -> None:
-        """All 5 DES shims must be present in ~/.claude/bin/ with mode 0o755."""
+        """All required DES shims must be present in ~/.claude/bin with mode 0o755."""
         missing: list[str] = []
         wrong_mode: list[str] = []
 
@@ -267,7 +269,7 @@ class TestFreshInstallShimCallable:
 @pytest.mark.e2e
 @requires_docker
 class TestFreshInstallAllShimsCallable:
-    """Runtime-level: all 5 DES shims exit 0 with --help inside the container."""
+    """Runtime-level: all required DES shims exit 0 with --help in the container."""
 
     @pytest.mark.parametrize(
         "shim_name",
@@ -276,6 +278,8 @@ class TestFreshInstallAllShimsCallable:
             "des-init-log",
             "des-verify-integrity",
             "des-roadmap",
+            "des-verify-ui",
+            "des-record-examine",
             "des-health-check",
         ],
     )
@@ -296,7 +300,7 @@ class TestFreshInstallAllShimsCallable:
 @pytest.mark.e2e
 @requires_docker
 class TestFreshInstallAllShimsPathResolvable:
-    """Runtime-level: all 5 shims are discoverable via the settings env.PATH."""
+    """Runtime-level: all required shims are discoverable via settings env.PATH."""
 
     @pytest.mark.parametrize(
         "shim_name",
@@ -305,6 +309,8 @@ class TestFreshInstallAllShimsPathResolvable:
             "des-init-log",
             "des-verify-integrity",
             "des-roadmap",
+            "des-verify-ui",
+            "des-record-examine",
             "des-health-check",
         ],
     )

@@ -1,4 +1,4 @@
-"""Fast-gate CLI --help contract tests for all 5 DES CLI modules.
+"""Fast-gate CLI --help contract tests for all DES CLI modules.
 
 Asserts that every DES CLI entry point accepts --help (and -h) and signals
 success (exit code 0). Two compliant implementation patterns exist:
@@ -23,6 +23,8 @@ _DES_CLI_MODULES = [
     "des.cli.init_log",
     "des.cli.verify_deliver_integrity",
     "des.cli.roadmap",
+    "des.cli.verify_ui",
+    "des.cli.record_examine",
     "des.cli.health_check",
 ]
 

@@ -67,6 +67,8 @@ _EXPECTED_SHIMS = [
     "des-init-log",
     "des-verify-integrity",
     "des-roadmap",
+    "des-verify-ui",
+    "des-record-examine",
     "des-health-check",
 ]
 
@@ -135,7 +137,7 @@ def test_tilde_variant_detection_sensitivity(
 
 
 def test_shims_installed_and_executable() -> None:
-    """Assert that all 5 DES shims exist under ~/.claude/bin/ and are executable.
+    """Assert that all required DES shims exist under ~/.claude/bin/ and are executable.
 
     Skipped when ~/.claude/bin/ doesn't exist (e.g. on CI runners or fresh
     checkouts where nWave hasn't been installed): this is a runtime guard

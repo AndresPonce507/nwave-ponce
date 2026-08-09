@@ -15,6 +15,7 @@ packages = ["nwave_ai", "src/des"]
 "nWave/VERSION" = "nWave/VERSION"
 "nWave/README.md" = "nWave/README.md"
 "scripts/install" = "scripts/install"
+"scripts/hooks" = "scripts/hooks"
 "scripts/shared" = "scripts/shared"
 "scripts/install_nwave_target_hooks.py" = "scripts/install_nwave_target_hooks.py"
 "scripts/validate_step_file.py" = "scripts/validate_step_file.py"

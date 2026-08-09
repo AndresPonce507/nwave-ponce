@@ -1,6 +1,6 @@
 """Tests for [project.scripts] entries in pyproject.toml.
 
-Asserts that the public CLI (nwave-ai) plus 5 DES CLI console scripts are
+Asserts that the public CLI (nwave-ai) plus DES CLI console scripts are
 declared with correct module mappings.
 
 Regression-lock for issue #41: v3.12.0 wheel shipped without the nwave-ai
@@ -26,6 +26,8 @@ EXPECTED_SCRIPTS = {
     "des-init-log": "des.cli.init_log:main",
     "des-verify-integrity": "des.cli.verify_deliver_integrity:main",
     "des-roadmap": "des.cli.roadmap:main",
+    "des-verify-ui": "des.cli.verify_ui:main",
+    "des-record-examine": "des.cli.record_examine:main",
     "des-health-check": "des.cli.health_check:main",
 }
 
@@ -35,11 +37,11 @@ def _load_pyproject() -> dict:
         return tomllib.load(f)
 
 
-def test_project_scripts_section_exists_with_6_entries() -> None:
+def test_project_scripts_section_exists_with_8_entries() -> None:
     data = _load_pyproject()
     scripts = data["project"]["scripts"]
-    assert len(scripts) == 6, (
-        f"Expected exactly 6 console script entries, got {len(scripts)}: {list(scripts.keys())}"
+    assert len(scripts) == 8, (
+        f"Expected exactly 8 console script entries, got {len(scripts)}: {list(scripts.keys())}"
     )
 
 

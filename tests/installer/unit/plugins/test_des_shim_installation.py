@@ -146,6 +146,8 @@ SHIM_NAMES = [
     "des-init-log",
     "des-verify-integrity",
     "des-roadmap",
+    "des-verify-ui",
+    "des-record-examine",
     "des-health-check",
 ]
 
@@ -462,7 +464,7 @@ class TestInstallIsIdempotentForPathAndShims:
         GIVEN: _install_des_shims() has already been called once
         WHEN: _install_des_shims() is called a second time
         THEN: PATH still begins with the DES bin path (idempotent_after)
-              AND all 5 shims are still present with executable mode
+              AND all required shims are still present with executable mode
 
         Updated per contradiction rule: prior assertion used $HOME literal.
         Now verifies absolute path idempotency.

@@ -1,6 +1,6 @@
 """Tests for DES CLI shim file content.
 
-Verifies that the 5 Python shim files in nWave/scripts/des/ have the
+Verifies that the Python shim files in nWave/scripts/des/ have the
 correct structure: Python shebang, sys.path insertion, correct import,
 and sys.exit(main()) call.
 """
@@ -16,6 +16,8 @@ SHIM_MODULE_MAP = {
     "des-init-log": "des.cli.init_log",
     "des-verify-integrity": "des.cli.verify_deliver_integrity",
     "des-roadmap": "des.cli.roadmap",
+    "des-verify-ui": "des.cli.verify_ui",
+    "des-record-examine": "des.cli.record_examine",
     "des-health-check": "des.cli.health_check",
 }
 
@@ -26,8 +28,8 @@ def _read_shim(name: str) -> str:
     return (SCRIPTS_DIR / name).read_text()
 
 
-def test_all_five_shims_exist() -> None:
-    """All 5 shim files must exist in nWave/scripts/des/."""
+def test_all_required_shims_exist() -> None:
+    """All required shim files exist in nWave/scripts/des/."""
     for name in SHIM_NAMES:
         path = SCRIPTS_DIR / name
         assert path.exists(), f"Shim not found: {path}"

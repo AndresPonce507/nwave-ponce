@@ -1,7 +1,7 @@
 """Acceptance tests for ShimsDeployedCheck.
 
 Tests enter through the check's run() driving port.
-Pass path: all 5 des-* shim files exist and are executable under claude_dir/bin/.
+Pass path: all required des-* shims exist and are executable under claude_dir/bin/.
 Fail path: bin/ absent or one or more shims missing/not executable.
 """
 
@@ -24,6 +24,8 @@ EXPECTED_SHIMS = [
     "des-init-log",
     "des-verify-integrity",
     "des-roadmap",
+    "des-verify-ui",
+    "des-record-examine",
     "des-health-check",
 ]
 
@@ -39,7 +41,7 @@ def _make_executable_shim(path: Path) -> None:
 
 
 def test_passes_when_all_shims_present_and_executable(context: DoctorContext) -> None:
-    """run() returns passed=True when all 5 shims exist and are executable."""
+    """run() returns passed=True when all required shims are executable."""
     bin_dir = context.claude_dir / "bin"
     bin_dir.mkdir(parents=True)
     for shim in EXPECTED_SHIMS:

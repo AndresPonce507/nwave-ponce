@@ -26,7 +26,7 @@ def _stage_healthy_claude(base: Path) -> Path:
     claude_dir = base / ".claude"
     claude_dir.mkdir(parents=True)
 
-    # Create bin/ with all 5 shims
+    # Create bin/ with all required shims
     bin_dir = claude_dir / "bin"
     bin_dir.mkdir()
     for shim in (
@@ -34,6 +34,8 @@ def _stage_healthy_claude(base: Path) -> Path:
         "des-init-log",
         "des-verify-integrity",
         "des-roadmap",
+        "des-verify-ui",
+        "des-record-examine",
         "des-health-check",
     ):
         shim_path = bin_dir / shim

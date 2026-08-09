@@ -34,6 +34,8 @@ class DESPlugin(InstallationPlugin):
         "des-init-log",
         "des-verify-integrity",
         "des-roadmap",
+        "des-verify-ui",
+        "des-record-examine",
         "des-health-check",
     ]
 
@@ -822,7 +824,7 @@ class DESPlugin(InstallationPlugin):
         context.logger.info(f"  ✅ Settings updated at {settings_file}")
 
     def _install_des_shims(self, context: InstallContext) -> PluginResult:
-        """Copy 5 DES CLI shims to ~/.claude/bin/ with mode 0o755.
+        """Copy DES CLI shims to ~/.claude/bin/ with mode 0o755.
 
         Also prepends $HOME/.claude/bin to settings.json env.PATH so the
         shim command names are resolvable from the Bash tool without an

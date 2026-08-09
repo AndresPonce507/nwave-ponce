@@ -79,6 +79,8 @@ _SHIM_NAMES = [
     "des-init-log",
     "des-verify-integrity",
     "des-roadmap",
+    "des-verify-ui",
+    "des-record-examine",
     "des-health-check",
 ]
 

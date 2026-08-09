@@ -1,4 +1,4 @@
-"""ShimsDeployedCheck — verifies all 5 des-* shims are present and executable."""
+"""ShimsDeployedCheck — verifies all required des-* shims are executable."""
 
 from __future__ import annotations
 
@@ -17,15 +17,17 @@ EXPECTED_SHIMS: tuple[str, ...] = (
     "des-init-log",
     "des-verify-integrity",
     "des-roadmap",
+    "des-verify-ui",
+    "des-record-examine",
     "des-health-check",
 )
 
 
 class ShimsDeployedCheck:
-    """Check that all 5 des-* shims exist and are executable in claude_dir/bin/."""
+    """Check that every required des-* shim exists and is executable."""
 
     name: str = "shims_deployed"
-    description: str = "All 5 des-* shim scripts exist and are executable in ~/.claude/bin/"
+    description: str = "All required des-* shim scripts exist and are executable in ~/.claude/bin/"
 
     def run(self, context: DoctorContext) -> CheckResult:
         """Return passed=True when all shims are present and executable.

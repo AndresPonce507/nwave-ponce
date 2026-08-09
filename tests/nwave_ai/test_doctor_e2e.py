@@ -51,7 +51,7 @@ def stage_healthy_install(base: Path) -> Path:
     claude_dir = base / ".claude"
     claude_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. bin/ with all 5 shims, executable
+    # 1. bin/ with all required shims, executable
     bin_dir = claude_dir / "bin"
     bin_dir.mkdir()
     for shim in (
@@ -59,6 +59,8 @@ def stage_healthy_install(base: Path) -> Path:
         "des-init-log",
         "des-verify-integrity",
         "des-roadmap",
+        "des-verify-ui",
+        "des-record-examine",
         "des-health-check",
     ):
         shim_path = bin_dir / shim
