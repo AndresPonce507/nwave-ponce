@@ -41,14 +41,7 @@ uv tool install --editable . --force
 nwave-ai install --platform all
 ```
 
-On macOS with Node.js 22.13 or newer, the normal nWave install also installs the hub into the stable
-`~/.nwave/agent-hub/current` runtime and configures detected Codex and Claude clients. It never
-overwrites a different existing `agent_hub` MCP registration. The standalone
-`bash agent-hub/bootstrap.sh` command remains available for hub-only installation.
-
-Restart open Codex and Claude sessions after installation. The first terminal to join a repository
-coordinates. Later terminals receive only dependency-ready, non-overlapping work. See
-[`agent-hub/README.md`](agent-hub/README.md) for the protocol and safety rules.
+Restart open Codex and Claude sessions after installation.
 
 ## Your First Command
 

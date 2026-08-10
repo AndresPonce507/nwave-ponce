@@ -8,7 +8,6 @@ Assembles a distributable layout from scattered source directories:
   nWave/scripts/des/  → dist/scripts/des/
   src/des/            → dist/lib/python/des/  (imports rewritten: src.des → des)
   scripts/*.py        → dist/scripts/
-  agent-hub/          → dist/agent-hub/       (runtime assets only)
 
 Note: Commands are now installed as skills (nw-{name}/SKILL.md) since v2.8.0.
 The legacy commands/nw/ directory is no longer built.
@@ -53,18 +52,7 @@ REQUIRED_DIRS = [
     "skills",
     "scripts/des",
     "lib/python/des",
-    "agent-hub/bin",
-    "agent-hub/src",
 ]
-
-AGENT_HUB_DIRS = ("bin", "src")
-AGENT_HUB_FILES = (
-    "package.json",
-    "package-lock.json",
-    "bootstrap.sh",
-    "README.md",
-    "UPSTREAM.md",
-)
 
 # DES import rewriting patterns (from des_plugin.py)
 _FROM_PATTERN = re.compile(r"\bfrom\s+src\.des\b")
@@ -267,32 +255,6 @@ class DistBuilder:
         self._log(f"Utility scripts: {count} files")
         return count
 
-    def build_agent_hub(self) -> int:
-        """agent-hub/ → dist/agent-hub/ (runtime and bootstrap assets only)."""
-        src = self.project_root / "agent-hub"
-        if not src.exists():
-            self._log("Agent Hub: source not found, skipping", "WARN")
-            return 0
-
-        dst = self.dist_dir / "agent-hub"
-        count = 0
-
-        for directory in AGENT_HUB_DIRS:
-            source_dir = src / directory
-            if source_dir.is_dir():
-                shutil.copytree(source_dir, dst / directory, dirs_exist_ok=True)
-                count += sum(path.is_file() for path in source_dir.rglob("*"))
-
-        dst.mkdir(parents=True, exist_ok=True)
-        for filename in AGENT_HUB_FILES:
-            source_file = src / filename
-            if source_file.is_file():
-                shutil.copy2(source_file, dst / filename)
-                count += 1
-
-        self._log(f"Agent Hub: {count} files")
-        return count
-
     def write_manifest(self, counts: dict) -> None:
         """Write dist/MANIFEST.json with version and file counts."""
         manifest = {
@@ -303,7 +265,6 @@ class DistBuilder:
                 "templates": len(list((self.dist_dir / "templates").iterdir())),
                 "skills": counts.get("skills", 0),
                 "des_module": counts.get("des_module", 0),
-                "agent_hub": counts.get("agent_hub", 0),
             },
         }
 
@@ -333,11 +294,6 @@ class DistBuilder:
 
         if not (self.dist_dir / "MANIFEST.json").exists():
             missing.append("MANIFEST.json")
-
-        for filename in AGENT_HUB_FILES:
-            path = f"agent-hub/{filename}"
-            if not (self.dist_dir / path).is_file():
-                missing.append(path)
 
         if missing:
             self._log(f"Validation failed — missing: {missing}", "ERROR")
@@ -373,7 +329,6 @@ class DistBuilder:
         self.build_des_scripts()
         counts["des_module"] = self.build_des_module()
         self.build_utilities()
-        counts["agent_hub"] = self.build_agent_hub()
 
         # Write manifest
         self.write_manifest(counts)

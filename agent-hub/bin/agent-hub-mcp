@@ -1,6 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-SCRIPT_PATH="$0"
-if [ -L "$SCRIPT_PATH" ]; then SCRIPT_PATH="$(readlink "$SCRIPT_PATH")"; fi
-REPO_ROOT="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
-exec node "$REPO_ROOT/src/agent-hub-stdio.mjs"

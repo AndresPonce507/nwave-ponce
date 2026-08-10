@@ -23,12 +23,9 @@ const jobs = [
       'scripts/build_plugin.py',
       'scripts/install/install_nwave.py',
       'scripts/install/uninstall_nwave.py',
-      'scripts/install/plugins/agent_hub_plugin.py',
       'scripts/install/plugins/codex_skills_plugin.py',
       'scripts/install/plugins/opencode_skills_plugin.py',
-      'tests/build/unit/test_parallel_hub_contract.py',
       'tests/installer/unit/plugins/test_codex_skills_plugin.py',
-      'tests/installer/unit/plugins/test_agent_hub_plugin.py',
       'tests/installer/unit/test_install_nwave_preflight.py'],
   },
   {
@@ -38,7 +35,6 @@ const jobs = [
       'scripts/build_plugin.py',
       'scripts/install/install_nwave.py',
       'scripts/install/uninstall_nwave.py',
-      'scripts/install/plugins/agent_hub_plugin.py',
       'scripts/install/plugins/codex_skills_plugin.py',
       'scripts/install/plugins/opencode_skills_plugin.py'],
   },
@@ -47,36 +43,14 @@ const jobs = [
     command: 'uv',
     args: ['run', '--extra', 'dev', 'pytest', '-q',
       'tests/installer/unit/test_install_nwave_preflight.py',
-      'tests/installer/unit/plugins/test_agent_hub_plugin.py',
-      'tests/build/unit/test_parallel_hub_contract.py',
       'tests/installer/unit/plugins/test_codex_skills_plugin.py',
       'tests/installer/unit/plugins/test_opencode_skills_plugin.py'],
-  },
-  {
-    name: 'agent-hub-deps',
-    command: 'npm',
-    args: ['--prefix', 'agent-hub', 'ci', '--ignore-scripts'],
-  },
-  {
-    name: 'agent-hub',
-    command: 'npm',
-    args: ['--prefix', 'agent-hub', 'test'],
-  },
-  {
-    name: 'agent-hub-bootstrap',
-    command: 'bash',
-    args: ['agent-hub/tests/bootstrap-smoke.sh'],
-  },
-  {
-    name: 'agent-hub-audit',
-    command: 'npm',
-    args: ['--prefix', 'agent-hub', 'audit', '--audit-level=high'],
   },
   {
     name: 'secrets',
     command: 'gitleaks',
     args: ['git', '--no-banner', '--redact', '--log-opts=-2'],
-  },
+  }
 ];
 
 if (process.argv.includes('--list')) {

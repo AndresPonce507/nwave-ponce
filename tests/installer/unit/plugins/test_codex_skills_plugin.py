@@ -289,24 +289,8 @@ class TestInstallCopiesSkills:
         installed = codex_skills_dir / "nw-deliver" / "SKILL.md"
         assert installed.is_file()
         installed_content = installed.read_text(encoding="utf-8")
-        for required_contract in (
-            "agent_hub",
-            "join_workspace",
-            "run_id",
-            "dispatch_lane",
-            "wait_for_messages",
-            "structured `{contract, lane}` envelope",
-            "acknowledge_messages",
-            "laneId",
-            "renew_lane",
-            "finish_lane",
-            '"commit":"<40-character commit hash>"',
-            '"status":"PASS"',
-            "lane_type: integration",
-            "depends_on",
-            "coordinator-failover status message",
-        ):
-            assert required_contract in installed_content
+        assert "user-invocable" not in installed_content
+        assert "# NW-DELIVER: Complete DELIVER Wave Orchestrator" in installed_content
 
     def test_install_strips_forbidden_frontmatter_fields(self, tmp_path, monkeypatch):
         """

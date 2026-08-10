@@ -1,0 +1,23 @@
+# Python build and cache artifacts. This repo had no .gitignore, which is how
+# 375 .pyc files reached a commit on 2026-08-10.
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local virtualenvs
+.venv/
+venv/
+
+# Build output
+dist/
+build/
+*.whl
+
+# Local CI logs
+.ci-local-logs/
+
+# Created by the local test venv, not part of the project
+uv.lock

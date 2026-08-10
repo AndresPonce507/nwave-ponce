@@ -73,6 +73,20 @@ Every expansion choice emits a `DocumentationDensityEvent` (dataclass at `src/de
 
 Wave-specific signal: feeds DDD-7 pilot success metric (4) — "downstream agent regression — DESIGN consumes lean DISCUSS feature-delta.md and produces no `--expand` invocation". `ask-intelligent` emission rules: one expand event per scoped-menu acceptance; one skip event for no-trigger silent-lean; one skip event for triggers fired but user declined. Full emission rules + per-mode patterns: `nWave/skills/nw-density-resolution-contract/SKILL.md`.
 
+## Elicitation floor — MANDATORY
+
+Before requirements are written, read `nWave/skills/nw-discuss-elicitation/SKILL.md` and meet its
+floor: **48 answered questions for a brand new build, 36 for a new feature**, asked as twelve sets —
+four questions each for a new build, three each for a feature — split evenly across four groups
+(what it does, how it looks, how it is built, how it ships), with per-group quotas so the count can
+never come from one area alone. A feature asks the same twelve sets scoped to the feature, never the
+new-build list with one dropped.
+
+Batch them through `AskUserQuestion`, four at a time, recommendation first. Answers derived from the
+repository count fully and must name their source file. Record every answer under
+`## Wave: DISCUSS / [REF] Elicitation` — that section is the evidence, and
+`scripts/check-elicitation-commitments.mjs` reads it.
+
 ## Interactive Decision Points
 
 ### Decision 1: Feature Type
