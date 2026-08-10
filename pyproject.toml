@@ -20,13 +20,6 @@ packages = ["nwave_ai", "src/des"]
 "scripts/validate_step_file.py" = "scripts/validate_step_file.py"
 "src/des" = "nWave/lib/python/des"
 "schemas" = "schemas"
-"agent-hub/bin" = "agent-hub/bin"
-"agent-hub/src" = "agent-hub/src"
-"agent-hub/package.json" = "agent-hub/package.json"
-"agent-hub/package-lock.json" = "agent-hub/package-lock.json"
-"agent-hub/bootstrap.sh" = "agent-hub/bootstrap.sh"
-"agent-hub/README.md" = "agent-hub/README.md"
-"agent-hub/UPSTREAM.md" = "agent-hub/UPSTREAM.md"
 
 [project]
 name = "nwave-ai"

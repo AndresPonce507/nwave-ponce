@@ -181,89 +181,16 @@ At the start of execution, create these tasks using TaskCreate and follow them i
    shared-file overlap, failed lane, or migration turns that batch serial. This
    is real parallel delivery, not parallel prose.
 
-   When the local `agent_hub` MCP tools are available, every terminal MUST first
-   call `join_workspace` with the current repository root, then call `status`.
-   Create one durable, unique `run_id` for this DELIVER session and include the
-   same `run_id` on every work and integration lane. The first live terminal is
-   coordinator. For every external-terminal step, first create and verify a clean
-   isolated worktree and branch at the declared base commit, then use `dispatch_lane`
-   with a unique task ID plus that existing worktree's exact branch, base commit,
-   paths, user flows, generated artifacts, `depends_on`, migration flag, and `run_id`.
-   Do not cap the batch at one lane per terminal. Each terminal is a supervisor
-   that may own multiple disjoint leases and fan them out to its internal agent
-   fleet. Dispatch every dependency-ready safe step, including five or more slices
-   when the declared boundaries prove they cannot collide.
-   Keep scheduling work-conserving: refill free slots with the next meaningful,
-   workflow-authorized production or review lane. Vera/UI examination, test shards,
-   and seam/risk checks may use internal read-only subagents under the existing step
-   lease; they are never separate hub leases. Never invent filler work or start
-   deferred JIT ATs.
-   A non-coordinator terminal MUST call `wait_for_messages` or `inbox`, parse each
-   assignment body as the structured `{contract, lane}` envelope, persist it, then
-   call `acknowledge_messages` with its returned message IDs. It executes only the
-   envelope's leased lanes and MUST NOT independently schedule work while a live
-   coordinator exists. A durable coordinator-failover status message promotes one
-   worker; that worker MUST rebuild the plan from `status` before dispatching work.
-   Routine DELIVER questions and approvals MUST NOT pause the build. Resolve them from
-   the repository truth file, accepted architecture, acceptance contract, and Andres's
-   digital twin, in that order; record and broadcast the decision, then continue.
-   Escalate only new irreversible authority, a missing external credential, or an
-   unresolvable contract contradiction.
-   **Persistent coordinator control loop.** The coordinator MUST remain active and
-   repeat this bounded pass until the DELIVER run is complete or it has reported an
-   authorized terminal blocker. A temporarily empty ready queue is a waiting state,
-   never permission to end the coordinator turn:
-   1. Every 20 seconds or less, and immediately after a dispatch, worker update, or
-      gate result, call `status` and `inbox` for the durable run.
-   2. Parse and persist every worker update, then call `acknowledge_messages` with its
-      returned message IDs. Record a completion, decision, or blocker before using it
-      to schedule work.
-   3. Keep every active lease live before expiry: the coordinator calls `renew_lane`
-      for lanes it owns, and immediately nudges each external lane owner to renew its
-      own lease. Never impersonate an owner or duplicate a leased scope; a failed
-      renewal follows normal expiry, reclaim, or hard serial-fallback handling.
-   4. Recompute the dependency graph on every pass. Only COMMIT/PASS predecessors
-      unlock dependency-ready lanes, and only lanes with disjoint paths, user flows,
-      generated artifacts, and migrations are eligible together. Deferred JIT ATs and
-      invented filler remain ineligible.
-   5. Dispatch every ready legal lane to a free supervisor with an isolated worktree.
-      If capacity is already leased, nudge the appropriate worker and continue
-      polling; do not manufacture parallel work or bypass a dependency, ownership,
-      migration, or JIT barrier.
-   6. Direct terminal prompting is a guarded fallback, never a substitute for the
-      durable Hub. When it is needed, type only a coordinator-authored instruction,
-      explicitly submit it, then observe the target until it shows active processing
-      or a response. Typing alone is not delivery. If it remains a draft, retry the
-      submission once and record the result. Never submit an existing queued prompt
-      or any text the coordinator did not author.
-   7. On a lane completion, run its immediate gate handoff: validate the reported
-      evidence and isolated DES events, then run its applicable step acceptance,
-      UI/Vera, and merge gates. Only a green COMMIT/PASS handoff can unlock successors;
-      a failure blocks its dependents.
-   8. Repeat the pass until no active or legal-ready work remains and all required
-      integration gates are green. Integration still waits for all run work lanes to
-      finish successfully; it is never a shortcut around the dependency or serial-merge
-      barriers.
-   **No prompt-idle escape.** A coordinator with an active lane, a ready worker, an
-   unresolved gate, or an unsealed candidate MUST NOT end its turn, wait for user
-   input, or remain at an interactive prompt. It immediately begins the next control
-   pass. Any Hub peer that observes this state sends a `coordinator-idle-with-live-work`
-   directive and records the stale status. The coordinator resumes from the durable
-   run state, assigns the next legal lane, or records the concrete gate it is driving.
-   A queued prompt not authored by the coordinator is never submitted; use durable Hub
-   mail and wait for the terminal owner to resume safely instead.
-   Workers MUST stay inside that leased scope, publish decisions and blockers through
-   the hub, and use the envelope's `laneId` for `renew_lane` and `finish_lane`.
-   Successful completion evidence has this exact shape:
-   `{"commit":"<40-character commit hash>","tests":[{"command":"<exact command>","status":"PASS"}]}`.
-   Include every command required to prove the lane green and never report PASS
-   without running it. Before integration, create a clean isolated integration
-   worktree and branch at the integration base commit. Claim that existing worktree
-   with a non-empty scope (normally `paths: ["."]`), `lane_type: integration`, the
-   same `run_id`, and `depends_on` containing every completed work task in that run,
-   only after all work lanes finish successfully. Merge branches serially, then run
-   shared suites. Hub overlap or lease refusal is a hard serial fallback. If the
-   hub is unavailable, keep using the in-process safe-batch rules above.
+   DELIVER runs entirely inside this one terminal. It owns every step, fans the
+   work out to its own subagents and worktrees, and coordinates nothing across
+   terminals. Parallelism comes from the safe-batch rules above: disjoint files,
+   disjoint flows, disjoint artifacts, one worktree per concurrent step.
+
+   Integration is serial and belongs to this terminal too. After every work step
+   in the batch reaches COMMIT/PASS, create a clean integration worktree at the
+   integration base commit, merge one branch at a time, and run the shared
+   acceptance and full regression suites. Any conflict, shared-file overlap,
+   failed step, or migration turns the batch serial.
 
 3.5. **Post-Merge Integration Gate (Hard Gate)** — AFTER all steps reach COMMIT/PASS, BEFORE Phase 3. Gate: full acceptance suite passes in all environments AND every story's Elevator Pitch demo command produces non-empty output.
    - a. Run `pipenv run pytest tests/acceptance/{feature-id}/ -v --tb=short`.

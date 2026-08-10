@@ -142,24 +142,9 @@ class TestBuildTargetRewrite:
         # destination MUST be nWave/lib/python/des so the installer's
         # des_plugin.py (framework_source = site-packages/nWave/) finds it.
         assert '"lib/python/des" = "nWave/lib/python/des"' in content
-        # Agent Hub uses a selective map so npm dependencies and local DB state
-        # can never be captured by a wheel build.
-        assert '"agent-hub/bin" = "agent-hub/bin"' in content
-        assert '"agent-hub/src" = "agent-hub/src"' in content
-        assert '"agent-hub/package.json" = "agent-hub/package.json"' in content
-        assert (
-            '"agent-hub/package-lock.json" = "agent-hub/package-lock.json"'
-            in content
-        )
-        assert '"agent-hub/bootstrap.sh" = "agent-hub/bootstrap.sh"' in content
-        assert '"agent-hub/README.md" = "agent-hub/README.md"' in content
-        assert '"agent-hub/UPSTREAM.md" = "agent-hub/UPSTREAM.md"' in content
         # Should NOT include nWave/ as a whole (avoids broken symlinks)
         lines = content.splitlines()
         assert not any(line.strip() == '"nWave" = "nWave"' for line in lines)
-        assert not any(
-            line.strip() == '"agent-hub" = "agent-hub"' for line in lines
-        )
 
     def test_force_include_excludes_broad_scripts(
         self, sample_pyproject_path, tmp_path

@@ -146,13 +146,6 @@ def _patch_wheel_packages(text: str, new_name: str) -> tuple[str, str | None]:
         '"scripts/validate_step_file.py" = "scripts/validate_step_file.py"\n'
         '"lib/python/des" = "nWave/lib/python/des"\n'
         '"schemas" = "schemas"\n'
-        '"agent-hub/bin" = "agent-hub/bin"\n'
-        '"agent-hub/src" = "agent-hub/src"\n'
-        '"agent-hub/package.json" = "agent-hub/package.json"\n'
-        '"agent-hub/package-lock.json" = "agent-hub/package-lock.json"\n'
-        '"agent-hub/bootstrap.sh" = "agent-hub/bootstrap.sh"\n'
-        '"agent-hub/README.md" = "agent-hub/README.md"\n'
-        '"agent-hub/UPSTREAM.md" = "agent-hub/UPSTREAM.md"\n'
     )
     new_text, count = wheel_section.subn(replacement, text_clean)
     if count == 0:
