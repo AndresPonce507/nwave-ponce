@@ -22,6 +22,7 @@ from scripts.install.plugins.base import (
     PluginResult,
 )
 from scripts.shared.agent_catalog import detect_command_skills, load_public_agents
+from scripts.shared.codex_content_translation import translate_codex_content
 from scripts.shared.platform_contracts import CODEX_SKILL_FORBIDDEN_FIELDS
 from scripts.shared.skill_distribution import (
     enumerate_skills,
@@ -147,6 +148,39 @@ def _read_manifest(target_dir: Path) -> dict | None:
     return json.loads(manifest_path.read_text(encoding="utf-8"))
 
 
+def _remove_stale_managed_skills(
+    target_dir: Path,
+    previous_manifest: dict | None,
+    installed_skill_names: list[str],
+) -> int:
+    """Remove skills owned by the previous manifest but absent from this install."""
+    if previous_manifest is None:
+        return 0
+
+    current_names = set(installed_skill_names)
+    previous_names = previous_manifest.get("installed_skills", [])
+    removed_count = 0
+
+    for skill_name in previous_names:
+        if (
+            not isinstance(skill_name, str)
+            or not skill_name.startswith("nw-")
+            or Path(skill_name).name != skill_name
+            or skill_name in current_names
+        ):
+            continue
+
+        skill_dir = target_dir / skill_name
+        if skill_dir.is_symlink() or skill_dir.is_file():
+            skill_dir.unlink()
+            removed_count += 1
+        elif skill_dir.is_dir():
+            shutil.rmtree(skill_dir)
+            removed_count += 1
+
+    return removed_count
+
+
 class CodexSkillsPlugin(InstallationPlugin):
     """Plugin for installing nWave Skills into Codex CLI's SKILL.md format."""
 
@@ -217,6 +251,7 @@ class CodexSkillsPlugin(InstallationPlugin):
 
             target_dir = _codex_skills_dir()
             target_dir.mkdir(parents=True, exist_ok=True)
+            previous_manifest = _read_manifest(target_dir)
 
             public_agents = (
                 set()
@@ -254,12 +289,21 @@ class CodexSkillsPlugin(InstallationPlugin):
 
                 content = source_file.read_text(encoding="utf-8")
                 content = _strip_forbidden_fields(content)
+                content = translate_codex_content(content)
                 target_file.write_text(content, encoding="utf-8")
 
                 installed_names.append(entry.name)
                 installed_files.append(target_file)
 
+            removed_count = _remove_stale_managed_skills(
+                target_dir, previous_manifest, installed_names
+            )
             _write_manifest(target_dir, installed_names)
+
+            if removed_count:
+                context.logger.info(
+                    f"  Removed {removed_count} stale Codex skills from prior install"
+                )
 
             context.logger.info(
                 f"  Codex skills installed ({len(installed_names)} skills)"

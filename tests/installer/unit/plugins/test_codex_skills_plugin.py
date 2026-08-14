@@ -263,6 +263,40 @@ class TestInstallCopiesSkills:
             },
         )
 
+    def test_install_translates_claude_agent_flow_to_codex(
+        self, tmp_path, monkeypatch
+    ):
+        source = (
+            "---\n"
+            "name: nw-test-skill\n"
+            "description: Test orchestration translation\n"
+            "---\n\n"
+            "Read project CLAUDE.md and ~/.claude/skills/nw-review/SKILL.md.\n"
+            "TaskCreate the phases, then call Task( with subagent_type.\n"
+        )
+        context, _, _ = _make_context(
+            tmp_path, skills={"nw-test-skill": source}
+        )
+        codex_skills_dir = tmp_path / "home" / ".agents" / "skills"
+        codex_config_dir = tmp_path / "home" / ".codex"
+        codex_config_dir.mkdir(parents=True)
+        _patch_codex_dirs(monkeypatch, codex_skills_dir, codex_config_dir)
+
+        result = CodexSkillsPlugin().install(context)
+        installed = (
+            codex_skills_dir / "nw-test-skill" / "SKILL.md"
+        ).read_text(encoding="utf-8")
+
+        assert result.success is True
+        assert "AGENTS.md" in installed
+        assert "~/.agents/skills/nw-review/SKILL.md" in installed
+        assert "update_plan" in installed
+        assert "spawn_agent(" in installed
+        assert "CLAUDE.md" not in installed
+        assert "~/.claude/skills" not in installed
+        assert "TaskCreate" not in installed
+        assert "Task(" not in installed
+
     def test_public_install_keeps_command_skills_without_agent_ownership(
         self, tmp_path, monkeypatch
     ):
@@ -345,6 +379,58 @@ class TestInstallCopiesSkills:
             (codex_skills_dir / ".nwave-manifest.json").read_text(encoding="utf-8")
         )
         assert manifest["installed_skills"] == ["nw-alpha", "nw-beta"]
+
+    def test_reinstall_removes_only_stale_manifest_managed_skills(
+        self, tmp_path, monkeypatch
+    ):
+        """
+        GIVEN: A previous manifest owns a skill absent from the new source
+            AND an untracked user skill exists beside it
+        WHEN: install() runs again
+        THEN: The stale managed skill is removed and the user skill is preserved
+        """
+        context, _, _ = _make_context(tmp_path)
+        codex_skills_dir = tmp_path / "home" / ".agents" / "skills"
+        codex_config_dir = tmp_path / "home" / ".codex"
+        codex_skills_dir.mkdir(parents=True)
+        _patch_codex_dirs(monkeypatch, codex_skills_dir, codex_config_dir)
+
+        stale_skill = codex_skills_dir / "nw-stale-skill"
+        stale_skill.mkdir()
+        (stale_skill / "SKILL.md").write_text("stale\n", encoding="utf-8")
+        user_skill = codex_skills_dir / "custom-user-skill"
+        user_skill.mkdir()
+        (user_skill / "SKILL.md").write_text("user\n", encoding="utf-8")
+        (codex_skills_dir / ".nwave-manifest.json").write_text(
+            json.dumps({"installed_skills": ["nw-stale-skill"], "version": "1.0"}),
+            encoding="utf-8",
+        )
+
+        before = {
+            "current.exists": False,
+            "stale.exists": stale_skill.exists(),
+            "user.exists": user_skill.exists(),
+        }
+
+        result = CodexSkillsPlugin().install(context)
+
+        after = {
+            "current.exists": (
+                codex_skills_dir / "nw-test-skill" / "SKILL.md"
+            ).exists(),
+            "stale.exists": stale_skill.exists(),
+            "user.exists": user_skill.exists(),
+        }
+        assert result.success is True
+        assert_state_delta(
+            before,
+            after,
+            universe=set(before),
+            expected={
+                "current.exists": set_to(True),
+                "stale.exists": set_to(False),
+            },
+        )
 
 
 class TestVerify:

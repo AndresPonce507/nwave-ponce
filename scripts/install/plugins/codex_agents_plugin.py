@@ -35,10 +35,14 @@ from scripts.install.plugins.base import (
 )
 from scripts.install.plugins.opencode_common import parse_frontmatter
 from scripts.shared.agent_catalog import is_public_agent, load_public_agents
+from scripts.shared.codex_content_translation import translate_codex_content
 from scripts.shared.platform_contracts import CODEX_AGENT_FORBIDDEN_FIELDS
 
 
 _MANIFEST_FILENAME = ".nwave-agents-manifest.json"
+_LEGACY_CODEX_AGENT_NAMES = frozenset({"nw-codex-user-examiner"})
+_CODEX_AGENT_MODEL = "gpt-5.6-terra"
+_CODEX_AGENT_REASONING_EFFORT = "high"
 _logger = logging.getLogger(__name__)
 
 
@@ -156,13 +160,13 @@ def _render_toml_agent(scalar_fields: dict[str, str], body: str) -> str:
     lines: list[str] = []
 
     # Emit canonical fields first in a stable order
-    for key in ("name", "description", "model"):
+    for key in ("name", "description", "model", "model_reasoning_effort"):
         if key in scalar_fields:
             lines.append(f"{key} = {_toml_string(scalar_fields[key])}")
 
     # Emit remaining scalar fields (alphabetical for stability)
     for key in sorted(scalar_fields):
-        if key not in ("name", "description", "model"):
+        if key not in ("name", "description", "model", "model_reasoning_effort"):
             lines.append(f"{key} = {_toml_string(scalar_fields[key])}")
 
     # Emit developer_instructions as a multi-line basic string
@@ -221,6 +225,13 @@ def _transform_agent(source_content: str, agent_name: str) -> str:
     frontmatter, body = parse_frontmatter(source_content)
     _warn_if_tools_dropped(agent_name, frontmatter)
     scalar_fields = _extract_scalar_fields(frontmatter)
+    if "description" in scalar_fields:
+        scalar_fields["description"] = translate_codex_content(
+            scalar_fields["description"]
+        )
+    scalar_fields["model"] = _CODEX_AGENT_MODEL
+    scalar_fields["model_reasoning_effort"] = _CODEX_AGENT_REASONING_EFFORT
+    body = translate_codex_content(body)
     return _render_toml_agent(scalar_fields, body)
 
 
@@ -257,6 +268,35 @@ def _read_manifest(target_dir: Path) -> dict | None:
     if not manifest_path.exists():
         return None
     return json.loads(manifest_path.read_text(encoding="utf-8"))
+
+
+def _remove_stale_managed_agents(
+    target_dir: Path,
+    previous_manifest: dict | None,
+    installed_agent_names: list[str],
+) -> int:
+    """Remove agents owned by the previous manifest but absent from this install."""
+    current_names = set(installed_agent_names)
+    previous_names = set(_LEGACY_CODEX_AGENT_NAMES)
+    if previous_manifest is not None:
+        previous_names.update(previous_manifest.get("installed_agents", []))
+    removed_count = 0
+
+    for agent_name in previous_names:
+        if (
+            not isinstance(agent_name, str)
+            or not agent_name.startswith("nw-")
+            or Path(agent_name).name != agent_name
+            or agent_name in current_names
+        ):
+            continue
+
+        agent_file = target_dir / f"{agent_name}.toml"
+        if agent_file.is_file() or agent_file.is_symlink():
+            agent_file.unlink()
+            removed_count += 1
+
+    return removed_count
 
 
 # ---------------------------------------------------------------------------
@@ -333,6 +373,7 @@ class CodexAgentsPlugin(InstallationPlugin):
 
             target_dir = _codex_agents_dir()
             target_dir.mkdir(parents=True, exist_ok=True)
+            previous_manifest = _read_manifest(target_dir)
 
             public_agents = (
                 set()
@@ -366,7 +407,15 @@ class CodexAgentsPlugin(InstallationPlugin):
                 installed_names.append(agent_name)
                 installed_files.append(target_file)
 
+            removed_count = _remove_stale_managed_agents(
+                target_dir, previous_manifest, installed_names
+            )
             _write_manifest(target_dir, installed_names)
+
+            if removed_count:
+                context.logger.info(
+                    f"  Removed {removed_count} stale Codex agents from prior install"
+                )
 
             context.logger.info(
                 f"  Codex agents installed ({len(installed_names)} agents)"
