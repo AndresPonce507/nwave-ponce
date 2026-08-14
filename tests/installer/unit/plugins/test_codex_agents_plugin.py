@@ -257,11 +257,40 @@ class TestTransformAgent:
 
         assert 'name = "nw-craft"' in result
         assert 'description = "crafts code"' in result
-        assert 'model = "claude-opus-4"' in result
+        assert 'model = "gpt-5.6-terra"' in result
+        assert 'model_reasoning_effort = "high"' in result
+        assert "claude-opus-4" not in result
         assert "developer_instructions" in result
         assert "You are a crafter." in result
         # tools block must NOT appear in TOML output
         assert "tools" not in result
+
+    def test_body_is_translated_to_codex_native_agent_flow(self):
+        source = (
+            "---\n"
+            "name: nw-orchestrator\n"
+            "description: orchestrates work\n"
+            "model: inherit\n"
+            "---\n\n"
+            "Read project CLAUDE.md. Create phases with TaskCreate.\n"
+            "Agent(\n"
+            "    subagent_type=\"nw-reviewer\",\n"
+            "    prompt=\"Review it\",\n"
+            "    description=\"Review slice\",\n"
+            ")\n"
+        )
+
+        result = _transform_agent(source, "nw-orchestrator")
+
+        assert "AGENTS.md" in result
+        assert "update_plan" in result
+        assert "spawn_agent(" in result
+        assert 'agent_type=\"nw-reviewer\"' in result
+        assert 'message=\"Review it\"' in result
+        assert 'task_name=\"review_slice\"' in result
+        assert "CLAUDE.md" not in result
+        assert "TaskCreate" not in result
+        assert "Agent(" not in result
 
 
 # ---------------------------------------------------------------------------
@@ -393,7 +422,9 @@ class TestInstallWritesTomlAgents:
 
         assert 'name = "nw-test-agent"' in toml_content
         assert 'description = "A test agent"' in toml_content
-        assert 'model = "claude-sonnet-4-5"' in toml_content
+        assert 'model = "gpt-5.6-terra"' in toml_content
+        assert 'model_reasoning_effort = "high"' in toml_content
+        assert "claude-sonnet-4-5" not in toml_content
         assert "developer_instructions" in toml_content
         assert "You are a test agent." in toml_content
 
@@ -422,6 +453,76 @@ class TestInstallWritesTomlAgents:
             )
         )
         assert manifest["installed_agents"] == ["nw-alpha", "nw-beta"]
+
+    def test_reinstall_removes_only_stale_manifest_managed_agents(
+        self, tmp_path, monkeypatch
+    ):
+        """
+        GIVEN: A previous manifest owns an agent absent from the new source
+            AND an untracked user agent exists beside it
+        WHEN: install() runs again
+        THEN: The stale managed agent is removed and the user agent is preserved
+        """
+        context, _ = _make_context(tmp_path)
+        codex_agents_dir = tmp_path / "home" / ".codex" / "agents"
+        codex_config_dir = tmp_path / "home" / ".codex"
+        codex_agents_dir.mkdir(parents=True)
+        _patch_codex_dirs(monkeypatch, codex_agents_dir, codex_config_dir)
+
+        stale_agent = codex_agents_dir / "nw-stale-agent.toml"
+        stale_agent.write_text('name = "nw-stale-agent"\n', encoding="utf-8")
+        user_agent = codex_agents_dir / "custom-user-agent.toml"
+        user_agent.write_text('name = "custom-user-agent"\n', encoding="utf-8")
+        (codex_agents_dir / ".nwave-agents-manifest.json").write_text(
+            json.dumps({"installed_agents": ["nw-stale-agent"], "version": "1.0"}),
+            encoding="utf-8",
+        )
+
+        before = {
+            "current.exists": False,
+            "stale.exists": stale_agent.exists(),
+            "user.exists": user_agent.exists(),
+        }
+
+        result = CodexAgentsPlugin().install(context)
+
+        after = {
+            "current.exists": (
+                codex_agents_dir / "nw-test-agent.toml"
+            ).exists(),
+            "stale.exists": stale_agent.exists(),
+            "user.exists": user_agent.exists(),
+        }
+        assert result.success is True
+        assert_state_delta(
+            before,
+            after,
+            universe=set(before),
+            expected={
+                "current.exists": set_to(True),
+                "stale.exists": set_to(False),
+            },
+        )
+
+    def test_install_removes_known_experimental_legacy_agent(
+        self, tmp_path, monkeypatch
+    ):
+        """The Ponce install removes the renamed experimental examiner agent."""
+        context, _ = _make_context(tmp_path)
+        codex_agents_dir = tmp_path / "home" / ".codex" / "agents"
+        codex_config_dir = tmp_path / "home" / ".codex"
+        codex_agents_dir.mkdir(parents=True)
+        _patch_codex_dirs(monkeypatch, codex_agents_dir, codex_config_dir)
+
+        legacy_agent = codex_agents_dir / "nw-codex-user-examiner.toml"
+        legacy_agent.write_text(
+            'name = "nw-codex-user-examiner"\n', encoding="utf-8"
+        )
+
+        result = CodexAgentsPlugin().install(context)
+
+        assert result.success is True
+        assert not legacy_agent.exists()
 
 
 class TestVerify:
