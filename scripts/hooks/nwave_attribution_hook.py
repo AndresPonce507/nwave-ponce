@@ -6,6 +6,8 @@ Co-Authored-By trailer if enabled. Stdlib only -- no nwave imports.
 Exit 0 on ALL error paths (never block commits).
 """
 
+from __future__ import annotations
+
 import json
 import sys
 from pathlib import Path

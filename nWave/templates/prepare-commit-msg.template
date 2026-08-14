@@ -8,4 +8,7 @@ if ! command -v "{{PYTHON_CMD}}" >/dev/null 2>&1; then
     echo "nWave attribution: python3 not found, skipping" >&2
     exit 0
 fi
-"{{PYTHON_CMD}}" "{{HOOK_SCRIPT_PATH}}" "$@"
+"{{PYTHON_CMD}}" "{{HOOK_SCRIPT_PATH}}" "$@" || {
+    echo "nWave attribution: hook failed, skipping (commit not blocked)" >&2
+    exit 0
+}
