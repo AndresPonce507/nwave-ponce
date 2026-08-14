@@ -20,6 +20,7 @@ skills:
   - nw-ux-emotional-design
   - nw-ui-quality-mandates
   - nw-expectation-charter
+  - nw-discuss-elicitation
 ---
 
 # nw-product-owner

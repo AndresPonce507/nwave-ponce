@@ -166,7 +166,11 @@ def _read_shim_template() -> str:
         '    echo "nWave attribution: python3 not found, skipping" >&2\n'
         "    exit 0\n"
         "fi\n"
-        '"{{PYTHON_CMD}}" "{{HOOK_SCRIPT_PATH}}" "$@"\n'
+        '"{{PYTHON_CMD}}" "{{HOOK_SCRIPT_PATH}}" "$@" || {\n'
+        '    echo "nWave attribution: hook failed, skipping'
+        ' (commit not blocked)" >&2\n'
+        "    exit 0\n"
+        "}\n"
     )
 
 
