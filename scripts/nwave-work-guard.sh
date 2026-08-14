@@ -11,7 +11,15 @@
 # tracked file from an employer repo is a team decision, not a script's.
 set -euo pipefail
 
+# --quiet: for automated runs (Claude Code SessionStart hook). Suppresses all
+# informational output and exits 0 silently outside a git repo. Warnings about
+# already-tracked artifact paths still print — those need a human.
+QUIET=0
+[ "${1:-}" = "--quiet" ] && QUIET=1
+say() { [ "$QUIET" -eq 1 ] || echo "$@"; }
+
 if ! TOPLEVEL="$(git rev-parse --show-toplevel 2>/dev/null)"; then
+  [ "$QUIET" -eq 1 ] && exit 0
   echo "error: not inside a git repository" >&2
   exit 1
 fi
@@ -27,11 +35,11 @@ added=0
 for p in "${ARTIFACTS[@]}"; do
   if ! grep -qxF "$p" "$EXCLUDE"; then
     echo "$p" >> "$EXCLUDE"
-    echo "excluded: $p"
+    say "excluded: $p"
     added=$((added + 1))
   fi
 done
-[ "$added" -eq 0 ] && echo "already guarded: nothing to add"
+[ "$added" -eq 0 ] && say "already guarded: nothing to add"
 
 # Warn about artifact paths the repo already tracks — exclude can't hide those.
 tracked="$(git ls-files -- "${ARTIFACTS[@]}" 2>/dev/null || true)"
@@ -42,5 +50,5 @@ if [ -n "$tracked" ]; then
   echo "$tracked" | sed 's/^/  /'
 fi
 
-echo ""
-echo "done: nWave artifacts are local-only in $TOPLEVEL"
+say ""
+say "done: nWave artifacts are local-only in $TOPLEVEL"
